@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 /**
  * PowerClan - PHP/MySQL Clan Portal
- * Add Member
+ * Mitglied hinzufügen
+ *
+ * Rechte vergeben nur Superadmins. Wer nur „Mitglieder hinzufügen“ darf,
+ * legt Mitglieder ohne Adminrechte an (H2).
  *
  * @copyright 2001-2026 PowerScripts
  * @license   MIT License
@@ -12,13 +15,11 @@ declare(strict_types=1);
  */
 
 /** @var mysqli $conn */
-/** @var string $admin_tbl1 */
-/** @var string $admin_tbl2 */
-/** @var string $admin_tbl3 */
 /** @var array<string, mixed> $settings */
 /** @var array<string, mixed> $pcadmin */
 
 include __DIR__ . '/header.inc.php';
+require_once __DIR__ . '/member.inc.php';
 ?>
 <!--MAINPAGE-->
 
@@ -26,185 +27,140 @@ include __DIR__ . '/header.inc.php';
 // CSRF protection
 csrf_check();
 
-if (($pcadmin['member_add'] ?? '') === 'YES' || ($pcadmin['superadmin'] ?? '') === 'YES') {
-    $addmember = $_GET['addmember'] ?? '';
+if (!pc_can('member_add')) {
+    echo '<div class="alert alert-warning" role="alert">Du hast keinen Zugang zu dieser Funktion!</div>';
+} else {
+    $mayGrant = pc_member_may_grant_rights($pcadmin, []);
+    $values = ['nick' => '', 'email' => '', 'work' => PC_MEMBER_DEFAULT_WORK];
+    $rights = [];
+    $errors = [];
 
-    if ($addmember === 'YES' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $nickname = trim($_POST['nickname'] ?? '');
-        $email = trim($_POST['email'] ?? '');
+    if (($_GET['addmember'] ?? '') === 'YES' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $values = [
+            'nick' => trim(pc_member_post_string($_POST, 'nickname')),
+            'email' => trim(pc_member_post_string($_POST, 'email')),
+            'work' => trim(pc_member_post_string($_POST, 'work')),
+        ];
+        // Ohne Superadmin-Recht zählen die Häkchen nicht, auch nicht aus einem manipulierten Formular.
+        $rights = pc_member_rights_to_store($pcadmin, $_POST, []);
 
-        // Get permission checkboxes
-        $member_add = ($_POST['member_add'] ?? '') === 'YES' ? 'YES' : 'NO';
-        $member_edit = ($_POST['member_edit'] ?? '') === 'YES' ? 'YES' : 'NO';
-        $member_del = ($_POST['member_del'] ?? '') === 'YES' ? 'YES' : 'NO';
-        $news_add = ($_POST['news_add'] ?? '') === 'YES' ? 'YES' : 'NO';
-        $news_edit = ($_POST['news_edit'] ?? '') === 'YES' ? 'YES' : 'NO';
-        $news_del = ($_POST['news_del'] ?? '') === 'YES' ? 'YES' : 'NO';
-        $wars_add = ($_POST['wars_add'] ?? '') === 'YES' ? 'YES' : 'NO';
-        $wars_edit = ($_POST['wars_edit'] ?? '') === 'YES' ? 'YES' : 'NO';
-        $wars_del = ($_POST['wars_del'] ?? '') === 'YES' ? 'YES' : 'NO';
-
-        if (empty($nickname) || empty($email)) {
-            echo '<div class="alert alert-danger" role="alert">'
-                . 'Bitte gib Nickname und E-Mail an! '
-                . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-            include __DIR__ . '/footer.inc.php';
-            exit;
+        $errors = pc_member_account_errors($values['nick'], $values['email']);
+        if (mb_strlen($values['work'], 'UTF-8') > PC_MEMBER_MAXLEN['work']) {
+            $errors['work'] = 'Die Aufgabe darf höchstens ' . PC_MEMBER_MAXLEN['work'] . ' Zeichen lang sein.';
+        }
+        if (!isset($errors['nick']) && !isset($errors['email'])) {
+            $errors += pc_member_duplicate_errors($conn, $values['nick'], $values['email'], 0);
         }
 
-        // Check for existing member using prepared statement
-        $checkStmt = db_prepare($conn, 'SELECT id FROM pc_members WHERE email = ? OR nick = ?');
-        $checkStmt->bind_param('ss', $email, $nickname);
-        $checkStmt->execute();
-        $checkResult = $checkStmt->get_result();
-        if ($checkResult === false) {
-            $checkStmt->close();
-            throw new RuntimeException('Failed to get result');
-        }
+        if ($errors === []) {
+            $work = $values['work'] !== '' ? $values['work'] : PC_MEMBER_DEFAULT_WORK;
+            $generatedPassword = bin2hex(random_bytes(8)); // 16 Zeichen
+            $passwordHash = password_hash($generatedPassword, PASSWORD_DEFAULT);
 
-        if (mysqli_num_rows($checkResult) !== 0) {
-            echo '<div class="alert alert-danger" role="alert">'
-                . 'Es gibt schon einen Member mit dieser E-Mail oder diesem Nickname! '
-                . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-            $checkStmt->close();
-            include __DIR__ . '/footer.inc.php';
-            exit;
-        }
-        $checkStmt->close();
+            $sql = 'INSERT INTO pc_members (nick, email, password, work, member_add, member_edit, '
+                . 'member_del, news_add, news_edit, news_del, wars_add, wars_edit, wars_del, '
+                . 'superadmin, realname, homepage, hardware, info, pic, discord, show_email) '
+                . "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NO', '', '', '', '', '', '', 'NO')";
+            $insertStmt = db_prepare($conn, $sql);
+            $insertStmt->bind_param(
+                'sssssssssssss',
+                $values['nick'],
+                $values['email'],
+                $passwordHash,
+                $work,
+                $rights['member_add'],
+                $rights['member_edit'],
+                $rights['member_del'],
+                $rights['news_add'],
+                $rights['news_edit'],
+                $rights['news_del'],
+                $rights['wars_add'],
+                $rights['wars_edit'],
+                $rights['wars_del']
+            );
+            $insertStmt->execute();
+            $insertStmt->close();
 
-        // Validate email
-        if (!validate_email($email)) {
-            echo '<div class="alert alert-danger" role="alert">'
-                . 'Die angegebene E-Mail-Adresse ist ungültig! '
-                . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-            include __DIR__ . '/footer.inc.php';
-            exit;
-        }
+            $loginUrl = pc_member_login_url();
+            $mail = pc_member_welcome_mail(
+                $values['nick'],
+                $values['email'],
+                $generatedPassword,
+                (string) ($pcadmin['nick'] ?? 'Admin'),
+                (string) ($settings['clanname'] ?? 'PowerClan'),
+                $loginUrl
+            );
+            $mailSent = pc_mail($values['email'], $mail['subject'], $mail['body']);
 
-        // Generate secure random password
-        $generatedPassword = bin2hex(random_bytes(8)); // 16 character password
-        $passwordHash = password_hash($generatedPassword, PASSWORD_DEFAULT);
-
-        // Insert member using prepared statement
-        $sql = 'INSERT INTO pc_members (nick, email, password, work, member_add, member_edit, '
-            . 'member_del, news_add, news_edit, news_del, wars_add, wars_edit, wars_del, '
-            . 'superadmin, realname, homepage, hardware, info, pic) '
-            . "VALUES (?, ?, ?, 'Fighter', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NO', '', '', '', '', '')";
-        $insertStmt = db_prepare($conn, $sql);
-        $insertStmt->bind_param(
-            'ssssssssssss',
-            $nickname,
-            $email,
-            $passwordHash,
-            $member_add,
-            $member_edit,
-            $member_del,
-            $news_add,
-            $news_edit,
-            $news_del,
-            $wars_add,
-            $wars_edit,
-            $wars_del
-        );
-        $insertStmt->execute();
-        $insertStmt->close();
-
-        // Send email notification
-        $adminNick = $pcadmin['nick'] ?? 'Admin';
-        $clanname = $settings['clanname'] ?? 'PowerClan';
-        $siteUrl = $settings['url'] ?? '';
-
-        $subject = 'PowerClan Autoemail';
-        $message = "Hallo {$nickname},
-
-Du wurdest gerade von {$adminNick} als Member in das PowerClan System des {$clanname} Clans aufgenommen.
-Du kannst Dich mit den folgenden Daten unter {$siteUrl} einloggen:
-
-Nickname: {$nickname}
-E-Mail: {$email}
-Passwort: {$generatedPassword}
-
-Das Passwort und Deine anderen Daten kannst Du jederzeit aendern.
-
--BITTE NICHT AUF DIESE AUTOMATISCH GENERIERTE EMAIL ANTWORTEN-";
-
-        $headers = 'From: PowerClan Automailer <powerclan@powerscripts.org>';
-
-        // Suppress mail errors if mail server not configured
-        $ok = @mail($email, $subject, $message, $headers);
-
-        if ($ok) {
+            $nickEsc = e($values['nick']);
+            $emailEsc = e($values['email']);
             echo '<div class="alert alert-success" role="alert">'
-                . 'Der Member wurde erfolgreich hinzugefügt und per E-Mail benachrichtigt! '
-                . '<a class="alert-link" href="index.php">Zum Dashboard</a></div>';
-        } else {
-            echo '<div class="alert alert-warning" role="alert">'
-                . '<strong>Achtung:</strong> Der Member wurde erfolgreich hinzugefügt, '
-                . 'die E-Mail konnte aber nicht versendet werden. '
-                . 'Bitte das generierte Passwort manuell an <code>' . e($email) . '</code> weiterreichen. '
-                . '<a class="alert-link" href="index.php">Zum Dashboard</a></div>';
+                . "Das Mitglied <strong>{$nickEsc}</strong> wurde angelegt."
+                . ($mailSent ? " Die Zugangsdaten wurden an <strong>{$emailEsc}</strong> geschickt." : '')
+                . ' <a class="alert-link" href="choosemember.php">Zur Übersicht</a></div>';
+            if (!$mailSent) {
+                echo '<div class="alert alert-warning" role="alert" id="pcMemberMailFailed">'
+                    . "<strong>Die Mail an {$emailEsc} konnte nicht verschickt werden.</strong> "
+                    . "Gib {$nickEsc} die Zugangsdaten bitte selbst weiter:"
+                    . '<ul class="mb-2 mt-2">'
+                    . '<li>Anmeldung: ' . e($loginUrl) . '</li>'
+                    . "<li>E-Mail-Adresse: {$emailEsc}</li>"
+                    . '<li>Passwort: <code id="pcMemberPassword" class="user-select-all">' . e($generatedPassword) . '</code></li>'
+                    . '</ul>'
+                    . '<small>Das Passwort wird nur dieses eine Mal angezeigt.</small></div>';
+            }
+
+            // Formular für das nächste Mitglied leeren
+            $values = ['nick' => '', 'email' => '', 'work' => PC_MEMBER_DEFAULT_WORK];
+            $rights = [];
         }
-    } else {
-        $phpSelf = e($_SERVER['PHP_SELF']);
-        ?>
+    }
+
+    echo pc_member_errors_alert($errors);
+    ?>
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-body-secondary">
-                <h1 class="h4 mb-0">Member hinzufügen</h1>
+                <h1 class="h4 mb-0">Mitglied hinzufügen</h1>
             </div>
             <div class="card-body">
-                <form action="<?php echo $phpSelf; ?>?addmember=YES" method="post" novalidate>
+                <form action="addmember.php?addmember=YES" method="post" novalidate>
                     <?php echo csrf_field(); ?>
                     <div class="row mb-3">
                         <label for="nickname" class="col-sm-3 col-form-label">Nickname <span class="text-danger" aria-hidden="true">*</span></label>
                         <div class="col-sm-9">
-                            <input id="nickname" name="nickname" type="text" class="form-control" maxlength="100" required aria-describedby="nicknameHelp">
-                            <div id="nicknameHelp" class="form-text">Der Nickname, unter dem der Member bekannt ist.</div>
+                            <input id="nickname" name="nickname" type="text" class="form-control<?php echo pc_member_invalid($errors, 'nick'); ?>" maxlength="<?php echo PC_MEMBER_MAXLEN['nick']; ?>" value="<?php echo e($values['nick']); ?>" required aria-describedby="nicknameHelp">
+                            <div id="nicknameHelp" class="form-text">Der Name, unter dem das Mitglied im Clan bekannt ist.</div>
                         </div>
                     </div>
                     <div class="row mb-3">
-                        <label for="email" class="col-sm-3 col-form-label">E-Mail <span class="text-danger" aria-hidden="true">*</span></label>
+                        <label for="email" class="col-sm-3 col-form-label">E-Mail-Adresse <span class="text-danger" aria-hidden="true">*</span></label>
                         <div class="col-sm-9">
-                            <input id="email" name="email" type="email" class="form-control" maxlength="250" required aria-describedby="emailHelp">
-                            <div id="emailHelp" class="form-text">Die korrekte E-Mail-Adresse des Members. An diese wird das Initialpasswort versendet.</div>
+                            <input id="email" name="email" type="email" class="form-control<?php echo pc_member_invalid($errors, 'email'); ?>" maxlength="<?php echo PC_MEMBER_MAXLEN['email']; ?>" value="<?php echo e($values['email']); ?>" required aria-describedby="emailHelp">
+                            <div id="emailHelp" class="form-text">Damit meldet sich das Mitglied an. PowerClan schickt das Passwort an diese Adresse.</div>
                         </div>
                     </div>
-                    <fieldset class="row mb-4">
-                        <legend class="col-sm-3 col-form-label pt-0">Adminrechte</legend>
+                    <div class="row mb-3">
+                        <label for="work" class="col-sm-3 col-form-label">Aufgabe</label>
                         <div class="col-sm-9">
-                            <div class="row">
-                                <div class="col-12 col-md-6">
-                                    <h2 class="h6 text-uppercase text-body-secondary small">Member</h2>
-                                    <div class="form-check"><input class="form-check-input" id="p_member_add" type="checkbox" name="member_add" value="YES"><label class="form-check-label" for="p_member_add">Member hinzufügen</label></div>
-                                    <div class="form-check"><input class="form-check-input" id="p_member_edit" type="checkbox" name="member_edit" value="YES"><label class="form-check-label" for="p_member_edit">Member editieren</label></div>
-                                    <div class="form-check mb-3"><input class="form-check-input" id="p_member_del" type="checkbox" name="member_del" value="YES"><label class="form-check-label" for="p_member_del">Member löschen</label></div>
-                                    <h2 class="h6 text-uppercase text-body-secondary small">News</h2>
-                                    <div class="form-check"><input class="form-check-input" id="p_news_add" type="checkbox" name="news_add" value="YES"><label class="form-check-label" for="p_news_add">News hinzufügen</label></div>
-                                    <div class="form-check"><input class="form-check-input" id="p_news_edit" type="checkbox" name="news_edit" value="YES"><label class="form-check-label" for="p_news_edit">News editieren</label></div>
-                                    <div class="form-check"><input class="form-check-input" id="p_news_del" type="checkbox" name="news_del" value="YES"><label class="form-check-label" for="p_news_del">News löschen</label></div>
-                                </div>
-                                <div class="col-12 col-md-6 mt-3 mt-md-0">
-                                    <h2 class="h6 text-uppercase text-body-secondary small">Wars</h2>
-                                    <div class="form-check"><input class="form-check-input" id="p_wars_add" type="checkbox" name="wars_add" value="YES"><label class="form-check-label" for="p_wars_add">Wars hinzufügen</label></div>
-                                    <div class="form-check"><input class="form-check-input" id="p_wars_edit" type="checkbox" name="wars_edit" value="YES"><label class="form-check-label" for="p_wars_edit">Wars editieren</label></div>
-                                    <div class="form-check"><input class="form-check-input" id="p_wars_del" type="checkbox" name="wars_del" value="YES"><label class="form-check-label" for="p_wars_del">Wars löschen</label></div>
-                                </div>
-                            </div>
-                            <div class="form-text mt-2">
-                                Wähle nur Rechte aus, die der neue Member tatsächlich braucht. Superadmin-Rechte werden hier nicht vergeben.
-                            </div>
+                            <input id="work" name="work" type="text" class="form-control<?php echo pc_member_invalid($errors, 'work'); ?>" maxlength="<?php echo PC_MEMBER_MAXLEN['work']; ?>" value="<?php echo e($values['work']); ?>" aria-describedby="workHelp">
+                            <div id="workHelp" class="form-text">Steht öffentlich in der Mitgliederliste, zum Beispiel Mitglied, Leader oder Taktiker.</div>
                         </div>
-                    </fieldset>
+                    </div>
+                    <?php
+                    if ($mayGrant) {
+                        echo pc_member_rights_fieldset($rights, 'Wähle nur Rechte aus, die das neue Mitglied wirklich braucht. Superadmin wird man hier nicht.');
+                    } else {
+                        echo pc_member_rights_note('Das neue Mitglied erhält keine Adminrechte. Rechte vergibt nur ein Superadmin.');
+                    }
+    ?>
                     <div class="d-flex flex-wrap gap-2">
-                        <button type="submit" class="btn btn-primary">Member hinzufügen</button>
-                        <button type="reset" class="btn btn-outline-secondary">Daten zurücksetzen</button>
+                        <button type="submit" class="btn btn-primary" id="pcMemberSubmit">Mitglied hinzufügen</button>
+                        <a class="btn btn-link ms-auto" href="choosemember.php">Abbrechen</a>
                     </div>
                 </form>
             </div>
         </div>
-        <?php
-    }
-} else {
-    echo '<div class="alert alert-warning" role="alert">Du hast keinen Zugang zu dieser Funktion!</div>';
+    <?php
 }
 ?>
 

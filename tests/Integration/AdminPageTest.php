@@ -8,6 +8,8 @@ use PHPUnit\Framework\Attributes\Test;
 
 /**
  * Integration tests for admin pages
+ *
+ * Die Konfiguration (editconfig.php) ist in ConfigTest.php abgedeckt.
  */
 class AdminPageTest extends PageTestCase
 {
@@ -34,11 +36,13 @@ class AdminPageTest extends PageTestCase
     {
         $html = $this->renderAdminPage($this->adminPath . 'index.php', $this->adminId);
 
-        $this->assertStringContainsString('Willkommen im Adminbereich', $html);
-        $this->assertStringContainsString('Member hinzuf', $html);
-        $this->assertStringContainsString('News hinzuf', $html);
-        $this->assertStringContainsString('Wars hinzuf', $html);
-        $this->assertStringContainsString('Alle Rechte', $html);
+        $this->assertStringContainsString('Willkommen im Adminbereich von TestClan', $html);
+        // N10: Superadmin genau einmal zusammengefasst, keine neun Einzelrechte
+        $this->assertStringContainsString('<strong>Superadmin:</strong>', $html);
+        $this->assertStringContainsString('Konfiguration ändern', $html);
+        $this->assertStringNotContainsString('<strong>News:</strong>', $html);
+        // N11: Anrede groß
+        $this->assertStringContainsString('Dein Profil</a>', $html);
     }
 
     #[Test]
@@ -52,7 +56,102 @@ class AdminPageTest extends PageTestCase
 
         $html = $this->renderAdminPage($this->adminPath . 'index.php', $memberId);
 
+        $this->assertStringContainsString('id="pcRightsNone"', $html);
         $this->assertStringContainsString('keine', $html);
+    }
+
+    #[Test]
+    public function adminIndexSummarizesRightsPerArea(): void
+    {
+        $memberId = $this->createMember([
+            'news_add' => 'YES',
+            'news_edit' => 'YES',
+            'news_del' => 'YES',
+            'wars_edit' => 'YES',
+        ]);
+
+        $html = $this->renderAdminPage($this->adminPath . 'index.php', $memberId);
+
+        $this->assertStringContainsString('<strong>News:</strong> hinzufügen, bearbeiten und löschen', $html);
+        $this->assertStringContainsString('<strong>Clanwars:</strong> bearbeiten', $html);
+        $this->assertStringNotContainsString('<strong>Mitglieder:</strong>', $html);
+    }
+
+    // =========================================================================
+    // Admin-Rahmen (header.inc.php): Marke, Menü nach Rechten, Abmelden
+    // =========================================================================
+
+    #[Test]
+    public function headerShowsClannameBrandAndStableIds(): void
+    {
+        $html = $this->renderAdminPage($this->adminPath . 'index.php', $this->adminId);
+
+        $this->assertStringContainsString('<title>TestClan · Adminbereich</title>', $html);
+        $this->assertMatchesRegularExpression('/navbar-brand[^>]*>\s*TestClan\s*<span[^>]*>·<\/span>\s*Adminbereich/u', $html);
+        $this->assertStringContainsString('id="pcBackToSite"', $html);
+        $this->assertStringContainsString('Angemeldet als <strong>TestAdmin</strong>', $html);
+        $ids = ['pcMenuStart', 'pcMenuProfil', 'pcMenuNews', 'pcMenuNewsNeu', 'pcMenuClanwars',
+            'pcMenuClanwarNeu', 'pcMenuMitglieder', 'pcMenuMitgliedNeu', 'pcMenuKonfiguration'];
+        foreach ($ids as $id) {
+            $this->assertSame(1, substr_count($html, 'id="' . $id . '"'), $id);
+        }
+        // M15: keine alten Begriffe im Rahmen und auf der Startseite
+        foreach (['>Logout', '>Login', 'Eingeloggt', 'editieren', 'Member', 'War hinzu'] as $old) {
+            $this->assertStringNotContainsString($old, $html, $old);
+        }
+    }
+
+    #[Test]
+    public function headerLogoutLinkCarriesSessionToken(): void
+    {
+        $html = $this->renderAdminPage($this->adminPath . 'index.php', $this->adminId);
+
+        $this->assertSame(1, substr_count($html, 'id="pcAdminLogout"'));
+        $this->assertStringContainsString(
+            'href="index.php?logout=YES&amp;token=' . $_SESSION['csrf_token'] . '"',
+            $html
+        );
+        $this->assertStringContainsString('>Abmelden</a>', $html);
+    }
+
+    #[Test]
+    public function headerMenuHidesEntriesWithoutRights(): void
+    {
+        $memberId = $this->createMember(['news_add' => 'YES']);
+
+        $html = $this->renderAdminPage($this->adminPath . 'index.php', $memberId);
+
+        foreach (['pcMenuStart', 'pcMenuProfil', 'pcMenuNewsNeu', 'pcMenuNews'] as $id) {
+            $this->assertStringContainsString('id="' . $id . '"', $html, $id);
+        }
+        foreach (['pcMenuClanwars', 'pcMenuClanwarNeu', 'pcMenuMitglieder', 'pcMenuMitgliedNeu', 'pcMenuKonfiguration'] as $id) {
+            $this->assertStringNotContainsString('id="' . $id . '"', $html, $id);
+        }
+        // Gruppen ohne Eintrag erscheinen nicht
+        $this->assertStringNotContainsString('>Clanwars</h2>', $html);
+        $this->assertStringNotContainsString('>Mitglieder</h2>', $html);
+        $this->assertStringNotContainsString('>Einstellungen</h2>', $html);
+    }
+
+    #[Test]
+    public function headerMenuForMemberWithoutRightsShowsOnlyStartAndProfile(): void
+    {
+        $memberId = $this->createMember();
+
+        $html = $this->renderAdminPage($this->adminPath . 'index.php', $memberId);
+
+        $this->assertSame(2, preg_match_all('/id="pcMenu[A-Za-z]+"/', $html));
+        $this->assertStringContainsString('id="pcMenuStart"', $html);
+        $this->assertStringContainsString('id="pcMenuProfil"', $html);
+    }
+
+    #[Test]
+    public function headerMarksActiveMenuEntry(): void
+    {
+        $html = $this->renderAdminPage($this->adminPath . 'index.php', $this->adminId);
+
+        $this->assertMatchesRegularExpression('/id="pcMenuStart" class="nav-link p-1 active" aria-current="page"/', $html);
+        $this->assertDoesNotMatchRegularExpression('/id="pcMenuNews" class="[^"]*active/', $html);
     }
 
     // =========================================================================
@@ -64,7 +163,7 @@ class AdminPageTest extends PageTestCase
     {
         $html = $this->renderAdminPage($this->adminPath . 'addmember.php', $this->adminId);
 
-        $this->assertStringContainsString('Member hinzuf', $html);
+        $this->assertStringContainsString('Mitglied hinzufügen', $html);
         $this->assertStringContainsString('name="nickname"', $html);
         $this->assertStringContainsString('name="email"', $html);
         $this->assertStringContainsString('csrf_token', $html);
@@ -87,7 +186,7 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('wurde angelegt', $html);
 
         // Verify member was created in DB
         global $conn;
@@ -142,7 +241,7 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('Die News wurde veröffentlicht.', $html);
 
         global $conn;
         $result = $conn->query("SELECT * FROM pc_news WHERE title = 'New Test News'");
@@ -164,7 +263,25 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('Bitte f', $html);
+        $this->assertStringContainsString('Bitte gib einen Titel ein.', $html);
+        $this->assertStringContainsString('Bitte gib einen Text ein.', $html);
+    }
+
+    #[Test]
+    public function csrfTokenStaysValidForSecondForm(): void
+    {
+        // M14: Das Token gilt je Sitzung; ein zweites Formular (zweiter Tab) klappt weiter.
+        $token = $this->setupCsrfToken();
+        foreach (['Erste News', 'Zweite News'] as $title) {
+            $html = $this->renderAdminPage(
+                $this->adminPath . 'addnews.php',
+                $this->adminId,
+                ['addnews' => 'YES'],
+                ['title' => $title, 'text' => 'Text', 'csrf_token' => $token]
+            );
+            $this->assertStringContainsString('Die News wurde veröffentlicht.', $html, $title);
+        }
+        $this->assertSame($token, $_SESSION['csrf_token']);
     }
 
     // =========================================================================
@@ -176,7 +293,7 @@ class AdminPageTest extends PageTestCase
     {
         $html = $this->renderAdminPage($this->adminPath . 'addwar.php', $this->adminId);
 
-        $this->assertStringContainsString('War hinzuf', $html);
+        $this->assertStringContainsString('Clanwar hinzufügen', $html);
         $this->assertStringContainsString('name="enemy"', $html);
         $this->assertStringContainsString('name="league"', $html);
     }
@@ -193,20 +310,17 @@ class AdminPageTest extends PageTestCase
                 'enemy' => 'WarEnemy',
                 'enemy_tag' => 'WE',
                 'homepage' => 'https://enemy.com',
-                'league' => 'ESPL',
+                'league' => 'Liga',
                 'map1' => 'de_dust2',
                 'map2' => 'de_inferno',
                 'map3' => '',
-                'time_day' => '15',
-                'time_month' => '6',
-                'time_year' => '2026',
-                'time_hour' => '20',
-                'time_minute' => '0',
+                'war_date' => '2026-06-15',
+                'war_time' => '20:00',
                 'csrf_token' => $token,
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('wurde angelegt', $html);
 
         global $conn;
         $result = $conn->query("SELECT * FROM pc_wars WHERE enemy = 'WarEnemy'");
@@ -228,78 +342,14 @@ class AdminPageTest extends PageTestCase
                 'league' => '',
                 'map1' => '',
                 'map2' => '',
-                'time_day' => '0',
+                'war_date' => '',
+                'war_time' => '',
                 'csrf_token' => $token,
             ]
         );
 
-        $this->assertStringContainsString('Bitte f', $html);
-    }
-
-    // =========================================================================
-    // admin/editconfig.php Tests
-    // =========================================================================
-
-    #[Test]
-    public function editconfigShowsForm(): void
-    {
-        $html = $this->renderAdminPage($this->adminPath . 'editconfig.php', $this->adminId);
-
-        $this->assertStringContainsString('Konfiguration editieren', $html);
-        $this->assertStringContainsString('name="clanname"', $html);
-        $this->assertStringContainsString('name="clantag"', $html);
-        $this->assertStringContainsString('TestClan', $html);
-    }
-
-    #[Test]
-    public function editconfigUpdatesConfig(): void
-    {
-        $token = $this->setupCsrfToken();
-        $html = $this->renderAdminPage(
-            $this->adminPath . 'editconfig.php',
-            $this->adminId,
-            ['editconfig' => 'YES'],
-            [
-                'clanname' => 'UpdatedClan',
-                'clantag' => 'UC',
-                'url' => 'https://updated.com',
-                'serverpath' => '/var/www',
-                'header' => 'header.html',
-                'footer' => 'footer.html',
-                'tablebg1' => '#111111',
-                'tablebg2' => '#222222',
-                'tablebg3' => '#333333',
-                'clrwon' => '#00FF00',
-                'clrdraw' => '#FFFF00',
-                'clrlost' => '#FF0000',
-                'newslimit' => '5',
-                'warlimit' => '5',
-                'csrf_token' => $token,
-            ]
-        );
-
-        $this->assertStringContainsString('erfolgreich', $html);
-
-        global $conn;
-        $result = $conn->query('SELECT * FROM pc_config WHERE id = 1');
-        $row = $result->fetch_assoc();
-        $this->assertSame('UpdatedClan', $row['clanname']);
-        $this->assertSame('UC', $row['clantag']);
-    }
-
-    #[Test]
-    public function editconfigDeniesAccessForNonSuperadmin(): void
-    {
-        $memberId = $this->createMember([
-            'nick' => 'NotSuper',
-            'email' => 'notsuper@test.com',
-            'password' => password_hash('pass', PASSWORD_DEFAULT),
-            'news_add' => 'YES',
-        ]);
-
-        $html = $this->renderAdminPage($this->adminPath . 'editconfig.php', $memberId);
-
-        $this->assertStringContainsString('keinen Zugang', $html);
+        $this->assertStringContainsString('Bitte prüfe diese Angaben:', $html);
+        $this->assertStringContainsString('Bitte gib den Namen des Gegners ein.', $html);
     }
 
     // =========================================================================
@@ -311,7 +361,7 @@ class AdminPageTest extends PageTestCase
     {
         $html = $this->renderAdminPage($this->adminPath . 'profile.php', $this->adminId);
 
-        $this->assertStringContainsString('Profil editieren', $html);
+        $this->assertStringContainsString('Profil bearbeiten', $html);
         $this->assertStringContainsString('TestAdmin', $html);
         $this->assertStringContainsString('admin@test.com', $html);
     }
@@ -336,11 +386,12 @@ class AdminPageTest extends PageTestCase
                 'hardware' => 'Good PC',
                 'info' => 'Some info',
                 'pic' => '',
+                'current_password' => 'adminpass',
                 'csrf_token' => $token,
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('Dein Profil wurde gespeichert.', $html);
 
         $member = $this->getMember($this->adminId);
         $this->assertSame('UpdatedAdmin', $member['nick']);
@@ -363,7 +414,7 @@ class AdminPageTest extends PageTestCase
         $html = $this->renderAdminPage($this->adminPath . 'choosemember.php', $this->adminId);
 
         $this->assertStringContainsString('ListMember1', $html);
-        $this->assertStringContainsString('editieren', $html);
+        $this->assertStringContainsString('Bearbeiten', $html);
         $this->assertStringContainsString('schen', $html); // löschen
     }
 
@@ -382,8 +433,7 @@ class AdminPageTest extends PageTestCase
 
         $html = $this->renderAdminPage($this->adminPath . 'choosemember.php', $this->adminId);
 
-        // Bootstrap-5-Migration: Memberliste heißt nun "Member verwalten"
-        $this->assertStringContainsString('Member verwalten', $html);
+        $this->assertStringContainsString('Mitglieder verwalten', $html);
     }
 
     // =========================================================================
@@ -398,7 +448,7 @@ class AdminPageTest extends PageTestCase
         $html = $this->renderAdminPage($this->adminPath . 'choosenews.php', $this->adminId);
 
         $this->assertStringContainsString('ChooseThisNews', $html);
-        $this->assertStringContainsString('editieren', $html);
+        $this->assertStringContainsString('Bearbeiten', $html);
     }
 
     #[Test]
@@ -406,7 +456,7 @@ class AdminPageTest extends PageTestCase
     {
         $html = $this->renderAdminPage($this->adminPath . 'choosenews.php', $this->adminId);
 
-        $this->assertStringContainsString('Keine News', $html);
+        $this->assertStringContainsString('Noch keine News vorhanden.', $html);
     }
 
     // =========================================================================
@@ -424,7 +474,7 @@ class AdminPageTest extends PageTestCase
         $html = $this->renderAdminPage($this->adminPath . 'choosewar.php', $this->adminId);
 
         $this->assertStringContainsString('ChooseWarEnemy', $html);
-        $this->assertStringContainsString('editieren', $html);
+        $this->assertStringContainsString('Bearbeiten', $html);
     }
 
     #[Test]
@@ -432,7 +482,7 @@ class AdminPageTest extends PageTestCase
     {
         $html = $this->renderAdminPage($this->adminPath . 'choosewar.php', $this->adminId);
 
-        $this->assertStringContainsString('Keine Wars', $html);
+        $this->assertStringContainsString('Noch keine Clanwars eingetragen.', $html);
     }
 
     #[Test]
@@ -447,8 +497,9 @@ class AdminPageTest extends PageTestCase
 
         $html = $this->renderAdminPage($this->adminPath . 'choosewar.php', $this->adminId);
 
-        // Bootstrap-5-Migration: Map mit Ergebnis wird als success-Badge dargestellt
+        // Status über pc_war_result(): 10:5 auf Map 1 = gewonnen
         $this->assertStringContainsString('text-bg-success', $html);
+        $this->assertStringContainsString('Gewonnen', $html);
     }
 
     // =========================================================================
@@ -471,7 +522,7 @@ class AdminPageTest extends PageTestCase
             ['memberid' => (string) $memberId]
         );
 
-        $this->assertStringContainsString('Member editieren', $html);
+        $this->assertStringContainsString('Mitglied bearbeiten', $html);
         $this->assertStringContainsString('EditMe', $html);
         $this->assertStringContainsString('editme@test.com', $html);
     }
@@ -509,7 +560,7 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('wurde gespeichert', $html);
 
         $member = $this->getMember($memberId);
         $this->assertSame('Edited', $member['nick']);
@@ -537,7 +588,7 @@ class AdminPageTest extends PageTestCase
             $this->adminId
         );
 
-        $this->assertStringContainsString('Member aus', $html);
+        $this->assertStringContainsString('Mitglied aus', $html);
     }
 
     // =========================================================================
@@ -555,7 +606,7 @@ class AdminPageTest extends PageTestCase
             ['newsid' => (string) $newsId]
         );
 
-        $this->assertStringContainsString('News editieren', $html);
+        $this->assertStringContainsString('News bearbeiten', $html);
         $this->assertStringContainsString('EditNews', $html);
     }
 
@@ -576,7 +627,7 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('Die News wurde gespeichert.', $html);
 
         global $conn;
         $result = $conn->query("SELECT * FROM pc_news WHERE id = {$newsId}");
@@ -614,7 +665,7 @@ class AdminPageTest extends PageTestCase
             ['warid' => (string) $warId]
         );
 
-        $this->assertStringContainsString('War editieren', $html);
+        $this->assertStringContainsString('Clanwar bearbeiten', $html);
         $this->assertStringContainsString('EditWarEnemy', $html);
         $this->assertStringContainsString('Screenshot', $html);
     }
@@ -636,15 +687,12 @@ class AdminPageTest extends PageTestCase
                 'enemy' => 'NewEnemy',
                 'enemy_tag' => 'NE',
                 'homepage' => 'https://new-enemy.com',
-                'league' => 'Clanbase',
+                'league' => 'Liga',
                 'map1' => 'de_dust2',
                 'map2' => 'de_inferno',
                 'map3' => '',
-                'time_day' => '20',
-                'time_month' => '8',
-                'time_year' => '2026',
-                'time_hour' => '21',
-                'time_minute' => '30',
+                'war_date' => '2026-08-20',
+                'war_time' => '21:30',
                 'report' => 'War report text.',
                 'res1' => '10:5',
                 'res2' => '8:3',
@@ -653,7 +701,7 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('Der Clanwar wurde gespeichert.', $html);
 
         global $conn;
         $result = $conn->query("SELECT * FROM pc_wars WHERE id = {$warId}");
@@ -682,7 +730,7 @@ class AdminPageTest extends PageTestCase
             $this->adminId
         );
 
-        $this->assertStringContainsString('Wareintrag aus', $html);
+        $this->assertStringContainsString('Bitte wähle einen Clanwar aus.', $html);
     }
 
     // =========================================================================
@@ -731,7 +779,7 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('wurde gelöscht', $html);
 
         $member = $this->getMember($memberId);
         $this->assertNull($member);
@@ -785,7 +833,7 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('Die News wurde gelöscht.', $html);
 
         global $conn;
         $result = $conn->query("SELECT * FROM pc_news WHERE id = {$newsId}");
@@ -828,7 +876,7 @@ class AdminPageTest extends PageTestCase
             ]
         );
 
-        $this->assertStringContainsString('erfolgreich', $html);
+        $this->assertStringContainsString('Der Clanwar wurde gelöscht.', $html);
 
         global $conn;
         $result = $conn->query("SELECT * FROM pc_wars WHERE id = {$warId}");

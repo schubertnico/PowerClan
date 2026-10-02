@@ -16,19 +16,13 @@ declare(strict_types=1);
  */
 function default_error(string $url, string $error): void
 {
-    global $errortablebg;
-
-    // Sanitize URL - only allow http/https protocols, block javascript:
-    $safeUrl = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
-    if (preg_match('/^javascript:/i', $url)) {
+    // Sanitize URL - block javascript:/data:/vbscript: (auch mit Leerzeichen davor)
+    $safeUrl = e($url);
+    if (preg_match('/^\s*(javascript|data|vbscript):/i', $url) === 1) {
         $safeUrl = '#';
     }
 
-    $safeError = htmlspecialchars($error, ENT_QUOTES, 'UTF-8');
-    // $errortablebg bleibt fuer Abwaertskompatibilitaet als Bezugsvariable erhalten,
-    // wird aber im Bootstrap-Alert-Layout nicht direkt als Hintergrund verwendet,
-    // da Bootstrap konsistente Kontraste sicherstellt.
-    unset($errortablebg);
+    $safeError = e($error);
     echo '<div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2" role="alert">'
         . '<span>' . $safeError . '</span>'
         . '<a class="btn btn-sm btn-outline-secondary" href="' . $safeUrl . '">Weiter</a>'
@@ -36,60 +30,199 @@ function default_error(string $url, string $error): void
 }
 
 /**
- * Process news text with BBCode-style formatting
- * Applies XSS protection and converts BBCode to HTML
+ * Wandelt News- und Berichtstexte mit BB-Codes sicher in HTML um.
+ *
+ * Erlaubt sind:
+ * - [b]…[/b], [u]…[/u], [i]…[/i] – nur paarweise; ein vergessenes Endtag
+ *   bleibt als Text stehen und färbt nichts dahinter. Groß-/Kleinschreibung
+ *   ist egal, Überkreuzungen werden sauber verschachtelt.
+ * - [url]Adresse[/url], [url=Adresse]Text[/url], [url="Adresse"]Text[/url]
+ *   – nur http:// und https:// (pc_valid_url()); „www.…“ bekommt https://
+ *   vorangestellt und bleibt als Linktext sichtbar.
+ * - [email]Adresse[/email], [email=Adresse]Text[/email] – nur gültige
+ *   Adressen (validate_email()).
+ *
+ * Alles andere, auch ein Link mit ungültigem Ziel, bleibt als Text stehen.
+ * Der Text wird zuerst vollständig mit e() maskiert; Link-Ziele werden dafür
+ * zurückverwandelt, geprüft und erneut mit e() ins Attribut geschrieben.
+ * Zeilenumbrüche werden zu <br>.
  */
 function news_replace(string $text): string
 {
-    // XSS protection first
-    $text = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-    // Note: stripslashes removed - Magic Quotes deprecated since PHP 5.3, removed in PHP 7.0
-    $text = nl2br($text);
+    return nl2br(pc_bbcode_render(e($text), true));
+}
 
-    // BBCode replacements (safe after htmlspecialchars)
-    $text = str_replace('[b]', '<b>', $text);
-    $text = str_replace('[/b]', '</b>', $text);
-    $text = str_replace('[u]', '<u>', $text);
-    $text = str_replace('[/u]', '</u>', $text);
-    $text = str_replace('[i]', '<i>', $text);
-    $text = str_replace('[/i]', '</i>', $text);
+/**
+ * Zerlegt einen bereits maskierten Text in BB-Code-Bausteine und gibt HTML zurück.
+ *
+ * @param string $escaped    Mit e() maskierter Text
+ * @param bool   $allowLinks false innerhalb eines Linktextes (keine Links im Link)
+ */
+function pc_bbcode_render(string $escaped, bool $allowLinks): string
+{
+    /** @var list<array{type: 'text'|'open'|'close', value: string, tag: string}> $tokens */
+    $tokens = [];
+    $offset = 0;
+    $length = strlen($escaped);
+    $pattern = '~\[(?:(?<link>url|email)(?:=(?<arg>[^\[\]]*))?|(?<slash>/?)(?<tag>[bui]))\]~i';
 
-    // URL replacements - careful with user input
-    $text = preg_replace(
-        '/\[url\]www\.([^\[]*)\[\/url\]/',
-        '<a href="http://www.$1" target="_blank" rel="noopener noreferrer">$1</a>',
-        $text
-    ) ?? $text;
-    $text = preg_replace(
-        '/\[url\]([^\[]*)\[\/url\]/',
-        '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>',
-        $text
-    ) ?? $text;
-    $text = preg_replace('/\[url=&quot;([^\"]*)&quot;]/', '[url="$1"]', $text) ?? $text;
-    $text = preg_replace('/&quot;]/', '"]', $text) ?? $text;
-    $text = preg_replace(
-        '/\[url="([^\"]*)"]([^\[]*)\[\/url\]/',
-        '<a href="$1" target="_blank" rel="noopener noreferrer">$2</a>',
-        $text
-    ) ?? $text;
-    $text = preg_replace(
-        '/\[url=([^\[]*)\\]([^\[]*)\[\/url\]/',
-        '<a href="$1" target="_blank" rel="noopener noreferrer">$2</a>',
-        $text
-    ) ?? $text;
+    while ($offset < $length
+        && preg_match($pattern, $escaped, $m, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL, $offset) === 1
+    ) {
+        $full = (string) $m[0][0];
+        $start = (int) $m[0][1];
+        if ($start > $offset) {
+            $tokens[] = ['type' => 'text', 'value' => substr($escaped, $offset, $start - $offset), 'tag' => ''];
+        }
+        $offset = $start + strlen($full);
 
-    // Email replacements
-    $text = preg_replace(
-        '/\[email]([^\[]*)\[\/email]/',
-        '<a href="mailto:$1">$1</a>',
-        $text
-    ) ?? $text;
+        if ($m['link'][0] !== null) {
+            $link = $allowLinks
+                ? pc_bbcode_link($escaped, strtolower((string) $m['link'][0]), $m['arg'][0], $offset)
+                : null;
+            if ($link !== null) {
+                $tokens[] = ['type' => 'text', 'value' => $link['html'], 'tag' => ''];
+                $offset = $link['end'];
+            } else {
+                $tokens[] = ['type' => 'text', 'value' => $full, 'tag' => ''];
+            }
+            continue;
+        }
 
-    return preg_replace(
-        '/\[email=([^\[]*)\\]([^\[]*)\[\/email]/',
-        '<a href="mailto:$1">$2</a>',
-        $text
-    ) ?? $text;
+        $tokens[] = [
+            'type' => $m['slash'][0] === '/' ? 'close' : 'open',
+            'value' => $full,
+            'tag' => strtolower((string) $m['tag'][0]),
+        ];
+    }
+    if ($offset < $length) {
+        $tokens[] = ['type' => 'text', 'value' => substr($escaped, $offset), 'tag' => ''];
+    }
+
+    return pc_bbcode_balance($tokens);
+}
+
+/**
+ * Baut einen Link aus [url…]…[/url] bzw. [email…]…[/email], wenn das Ziel taugt.
+ *
+ * @param string      $escaped      Gesamter maskierter Text
+ * @param string      $tag          „url“ oder „email“ (kleingeschrieben)
+ * @param string|null $arg          Wert nach „=“ (maskiert) oder null bei [url]…[/url]
+ * @param int         $contentStart Position direkt hinter dem öffnenden Tag
+ * @return array{html: string, end: int}|null null, wenn kein gültiger Link entsteht
+ */
+function pc_bbcode_link(string $escaped, string $tag, ?string $arg, int $contentStart): ?array
+{
+    // Das nächste Link-Tag muss das passende Endtag sein (keine Links im Link).
+    if (preg_match('~\[(/?)(url|email)\b~i', $escaped, $n, PREG_OFFSET_CAPTURE, $contentStart) !== 1
+        || $n[1][0] !== '/'
+        || strtolower($n[2][0]) !== $tag
+    ) {
+        return null;
+    }
+    $closeStart = (int) $n[0][1];
+    $closeTag = '[/' . $tag . ']';
+    if (strtolower(substr($escaped, $closeStart, strlen($closeTag))) !== $closeTag) {
+        return null;
+    }
+    $inner = substr($escaped, $contentStart, $closeStart - $contentStart);
+
+    // Ziel im Klartext prüfen: Maskierung von e() genau rückgängig machen.
+    $target = trim(htmlspecialchars_decode($arg ?? $inner, ENT_QUOTES));
+    if ($arg !== null && preg_match('/^(["\'])(.*)\1$/s', $target, $quoted) === 1) {
+        $target = trim($quoted[2]);
+    }
+
+    if ($tag === 'url') {
+        if (preg_match('/^www\./i', $target) === 1) {
+            $target = 'https://' . $target;
+        }
+        if (!pc_valid_url($target)) {
+            return null;
+        }
+        $href = $target;
+        $attributes = ' target="_blank" rel="noopener noreferrer"';
+    } else {
+        if (preg_match('/^mailto:/i', $target) === 1) {
+            $target = substr($target, 7);
+        }
+        // Keine Zusätze wie ?cc= im mailto-Link
+        if (!validate_email($target) || preg_match('~[?&%#/]~', $target) === 1) {
+            return null;
+        }
+        $href = 'mailto:' . $target;
+        $attributes = '';
+    }
+
+    if ($arg === null) {
+        // [url]www.example.org[/url]: Linktext genau wie eingegeben (maskiert)
+        $label = trim($inner);
+    } else {
+        $label = pc_bbcode_render($inner, false);
+        if (trim(strip_tags($label)) === '') {
+            $label = e($target);
+        }
+    }
+
+    return [
+        'html' => '<a href="' . e($href) . '"' . $attributes . '>' . $label . '</a>',
+        'end' => $closeStart + strlen($closeTag),
+    ];
+}
+
+/**
+ * Setzt [b]/[u]/[i] nur dort um, wo es ein passendes Gegenstück gibt, und
+ * erzeugt immer korrekt verschachteltes HTML.
+ *
+ * @param list<array{type: 'text'|'open'|'close', value: string, tag: string}> $tokens
+ */
+function pc_bbcode_balance(array $tokens): string
+{
+    // 1. Je Tag-Art Öffnen und Schließen wie Klammern paaren
+    $paired = [];
+    $stacks = ['b' => [], 'u' => [], 'i' => []];
+    foreach ($tokens as $index => $token) {
+        if ($token['type'] === 'open') {
+            $stacks[$token['tag']][] = $index;
+        } elseif ($token['type'] === 'close' && $stacks[$token['tag']] !== []) {
+            $paired[array_pop($stacks[$token['tag']])] = true;
+            $paired[$index] = true;
+        }
+    }
+
+    // 2. Ausgeben; bei Überkreuzung innere Tags schließen und danach wieder öffnen
+    $html = '';
+    $open = [];
+    foreach ($tokens as $index => $token) {
+        if ($token['type'] === 'text' || !isset($paired[$index])) {
+            $html .= $token['value'];
+            continue;
+        }
+        $tag = $token['tag'];
+        if ($token['type'] === 'open') {
+            $html .= '<' . $tag . '>';
+            $open[] = $tag;
+            continue;
+        }
+        $reopen = [];
+        while ($open !== []) {
+            $top = array_pop($open);
+            $html .= '</' . $top . '>';
+            if ($top === $tag) {
+                break;
+            }
+            $reopen[] = $top;
+        }
+        foreach (array_reverse($reopen) as $again) {
+            $html .= '<' . $again . '>';
+            $open[] = $again;
+        }
+    }
+    while ($open !== []) {
+        $html .= '</' . array_pop($open) . '>';
+    }
+
+    return $html;
 }
 
 /**
@@ -99,81 +232,74 @@ function getsettings(): void
 {
     global $conn, $settings;
 
+    $dbSettings = null;
     try {
-        $query = 'SELECT * FROM pc_config WHERE id = 1';
-        $result = $conn->query($query);
-
-        if ($result === false) {
+        $result = $conn->query('SELECT * FROM pc_config WHERE id = 1');
+        if (!$result instanceof mysqli_result) {
             throw new Exception('Failed to load configuration');
         }
-
-        $num = mysqli_num_rows($result);
-        if ($num === 1) {
+        if (mysqli_num_rows($result) === 1) {
             $dbSettings = mysqli_fetch_array($result, MYSQLI_ASSOC);
-            if (is_array($dbSettings)) {
-                $settings = array_merge($settings, $dbSettings);
-            }
-        } else {
-            echo '<center><b>Die Konfiguration konnte nicht geladen werden!</b></center>';
-            exit;
         }
     } catch (Exception $e) {
-        error_log($e->getMessage());
-        die('<center><b>Configuration error. Please check logs.</b></center>');
+        error_log('PowerClan: ' . $e->getMessage());
+        pc_error_page(
+            500,
+            'Konfiguration nicht lesbar',
+            'Die Konfiguration konnte nicht aus der Datenbank geladen werden. '
+            . 'Die genaue Ursache steht im Fehlerprotokoll des Servers.'
+        );
     }
+
+    if (!is_array($dbSettings)) {
+        pc_error_page(
+            500,
+            'Konfiguration fehlt',
+            'Die Konfiguration des Clans wurde in der Datenbank nicht gefunden. '
+            . 'Ist PowerClan vollständig installiert?'
+        );
+    }
+    $settings = array_merge(is_array($settings) ? $settings : [], $dbSettings);
 }
 
 /**
- * Display war statistics
+ * Zählt alle Clanwars nach Ausgang – mit derselben Regel wie überall
+ * (pc_war_result()).
+ *
+ * @return array{won: int, lost: int, draw: int, open: int, total: int}
+ */
+function pc_war_stats(mysqli $conn): array
+{
+    $stats = ['won' => 0, 'lost' => 0, 'draw' => 0, 'open' => 0, 'total' => 0];
+    $result = $conn->query('SELECT * FROM pc_wars');
+    if (!$result instanceof mysqli_result) {
+        return $stats;
+    }
+    while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
+        $stats[pc_war_result($row)['status']]++;
+        $stats['total']++;
+    }
+
+    return $stats;
+}
+
+/**
+ * Gibt die Statistik-Karten der Clanwar-Liste aus.
  */
 function getwarstats(): void
 {
-    global $conn, $settings;
+    global $conn;
 
-    $result = $conn->query('SELECT * FROM pc_wars');
-    if ($result === false) {
-        return;
-    }
+    $stats = pc_war_stats($conn);
+    $num_won = $stats['won'];
+    $num_lost = $stats['lost'];
+    $num_draw = $stats['draw'];
+    $num_open = $stats['open'];
+    $allnum = $stats['total'];
 
-    $allnum = mysqli_num_rows($result);
-    $num_won = $num_lost = $num_draw = $num_open = 0;
-
-    while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)) {
-        $allres = ['left' => 0, 'right' => 0];
-
-        if (!empty($row['res1']) && !empty($row['res2'])) {
-            if (!empty($row['map1']) && !empty($row['res1'])) {
-                $res = explode(':', (string) $row['res1']);
-                $allres['left'] += (int) ($res[0] ?? 0);
-                $allres['right'] += (int) ($res[1] ?? 0);
-            }
-            if (!empty($row['map2']) && !empty($row['res2'])) {
-                $res = explode(':', (string) $row['res2']);
-                $allres['left'] += (int) ($res[0] ?? 0);
-                $allres['right'] += (int) ($res[1] ?? 0);
-            }
-            if (!empty($row['map3']) && !empty($row['res3'])) {
-                $res = explode(':', (string) $row['res3']);
-                $allres['left'] += (int) ($res[0] ?? 0);
-                $allres['right'] += (int) ($res[1] ?? 0);
-            }
-
-            if ($allres['left'] > $allres['right']) {
-                $num_won++;
-            } elseif ($allres['left'] === $allres['right']) {
-                $num_draw++;
-            } else {
-                $num_lost++;
-            }
-        } else {
-            $num_open++;
-        }
-    }
-
-    // Bootstrap-5-Statistik-Karten: Werte werden ergaenzend zur Farbe immer mit Beschriftung versehen,
-    // damit die Bedeutung nicht ausschliesslich ueber Farbe transportiert wird.
+    // Die Bedeutung steht immer zusätzlich als Text an der Karte, nicht nur in der Farbe.
     ?>
-    <div class="row row-cols-2 row-cols-md-5 g-3 mb-4" aria-label="War-Statistik">
+    <div class="row row-cols-2 row-cols-md-5 g-3 mb-4" aria-label="Clanwar-Statistik">
         <div class="col">
             <div class="card text-bg-success h-100">
                 <div class="card-body text-center">
@@ -216,17 +342,17 @@ function getwarstats(): void
         </div>
     </div>
     <?php
-    // Hinweis: Die in $settings hinterlegten Akzentfarben (clrwon/clrlost/clrdraw) bleiben
-    // weiterhin in der War-Detailausgabe verfuegbar; in der Statistik-Uebersicht werden
-    // konsistente Bootstrap-Kontextfarben verwendet, damit alle Bedeutungen zusaetzlich
-    // ueber sichtbare Texte (Gewonnen, Verloren ...) transportiert werden.
+    // Die Farben der Konfiguration (clrwon/clrdraw/clrlost) werden seit 2.4 nicht mehr
+    // gepflegt; die Karten nutzen feste Bootstrap-Kontextfarben.
 }
 
 /**
- * Liefert ein einzelnes Map-Ergebnis als Bootstrap-Markup zurueck.
- * Die Bedeutung (gewonnen/verloren/unentschieden) wird immer zusaetzlich
- * ueber den `aria-label` und die Tooltip-aehnliche `title`-Beschriftung
- * transportiert, damit sie nicht ausschliesslich ueber Farbe entsteht.
+ * Liefert ein einzelnes Map-Ergebnis als Bootstrap-Markup zurück.
+ *
+ * Es gilt dieselbe Regel wie in pc_war_result(): Ein Ergebnis-Badge gibt es nur
+ * für eine Map mit Namen UND gültigem Ergebnis („13:11“); nur diese Runden
+ * fließen in $endres ein. Die Bedeutung (gewonnen/verloren/unentschieden) steht
+ * zusätzlich in `aria-label` und `title`, nicht nur in der Farbe.
  *
  * @param string|null $mapName  Name der Map (z. B. de_dust2).
  * @param string|null $screen   Optionaler Screenshot-Dateiname unterhalb von images/wars/.
@@ -235,19 +361,20 @@ function getwarstats(): void
  */
 function pc_render_war_map_cell(?string $mapName, ?string $screen, ?string $resRaw, array &$endres): string
 {
-    $map = e($mapName ?? '');
-    $cell = '';
+    $name = trim((string) $mapName);
+    $map = e($name);
+    $screen = trim((string) $screen);
 
-    if (!empty($screen)) {
-        $cell .= '<a class="link-secondary" href="showpic.php?path=images/wars/' . e($screen) . '">' . $map . '</a>';
+    if ($screen !== '') {
+        $cell = '<a class="link-secondary" href="showpic.php?path=images/wars/' . e(rawurlencode($screen)) . '">'
+            . ($map !== '' ? $map : 'Screenshot') . '</a>';
     } else {
-        $cell .= '<span>' . ($map !== '' ? $map : '<span class="text-body-secondary">—</span>') . '</span>';
+        $cell = '<span>' . ($map !== '' ? $map : '<span class="text-body-secondary">—</span>') . '</span>';
     }
 
-    if (!empty($resRaw)) {
-        $res = explode(':', (string) $resRaw);
-        $r0 = (int) ($res[0] ?? 0);
-        $r1 = (int) ($res[1] ?? 0);
+    $res = $name !== '' ? pc_parse_result($resRaw) : null;
+    if ($res !== null) {
+        [$r0, $r1] = $res;
 
         if ($r0 > $r1) {
             $cls = 'pc-result pc-result-won';
@@ -272,10 +399,152 @@ function pc_render_war_map_cell(?string $mapName, ?string $screen, ?string $resR
 
 /**
  * Safely escape output for HTML
+ * (ungültiges UTF-8 wird ersetzt statt den ganzen Text zu verschlucken)
  */
 function e(mixed $value): string
 {
-    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/**
+ * Relativer Weg vom aufgerufenen Skript zum PowerClan-Ordner („“ oder „../“),
+ * damit eigenständige Seiten Bootstrap auch aus admin/ heraus finden.
+ */
+function pc_base_prefix(): string
+{
+    $script = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+    $dir = $script !== '' ? realpath(dirname($script)) : false;
+    $root = realpath(__DIR__);
+    if ($dir === false || $root === false || $dir === $root
+        || !str_starts_with($dir, $root . DIRECTORY_SEPARATOR)
+    ) {
+        return '';
+    }
+    $depth = substr_count(substr($dir, strlen($root) + 1), DIRECTORY_SEPARATOR) + 1;
+
+    return str_repeat('../', $depth);
+}
+
+/**
+ * Pfad und Query der vorherigen Seite, wenn sie auf demselben Host liegt, sonst ''.
+ */
+function pc_same_host_referer(): string
+{
+    $referer = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    if ($referer === '' || $host === '') {
+        return '';
+    }
+    $parts = parse_url($referer);
+    if (!is_array($parts) || !isset($parts['host'], $parts['path'])) {
+        return '';
+    }
+    $refererHost = $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+    if (strcasecmp($refererHost, $host) !== 0) {
+        return '';
+    }
+
+    return $parts['path'] . (isset($parts['query']) ? '?' . $parts['query'] : '');
+}
+
+/**
+ * Gibt eine kleine, eigenständige Fehlerseite im Bootstrap-Layout aus und
+ * beendet das Skript (Datenbank, Konfiguration, Sicherheitsprüfung …).
+ * Bereits gepufferte Ausgabe wird verworfen. Auf der Kommandozeile (Tests)
+ * wird stattdessen eine RuntimeException geworfen.
+ *
+ * @param int    $status   HTTP-Statuscode
+ * @param string $title    Überschrift, z. B. „Datenbank nicht erreichbar“
+ * @param string $message  Erklärung in ganzen Sätzen
+ * @param string $linkUrl  Ziel des Knopfes (leer: Startseite des jeweiligen Bereichs)
+ * @param string $linkText Beschriftung des Knopfes
+ */
+function pc_error_page(int $status, string $title, string $message, string $linkUrl = '', string $linkText = ''): never
+{
+    if (PHP_SAPI === 'cli') {
+        throw new RuntimeException($title . ': ' . $message);
+    }
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    if (!headers_sent()) {
+        http_response_code($status);
+        header('Content-Type: text/html; charset=UTF-8');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+    }
+    $prefix = pc_base_prefix();
+    if ($linkUrl === '') {
+        $linkUrl = 'index.php';
+        $linkText = $linkText !== '' ? $linkText : 'Zur Startseite';
+    }
+    $linkText = $linkText !== '' ? $linkText : 'Zurück';
+
+    echo '<!DOCTYPE html>' . "\n"
+        . '<html lang="de">' . "\n"
+        . '<head>' . "\n"
+        . '    <meta charset="UTF-8">' . "\n"
+        . '    <meta name="viewport" content="width=device-width, initial-scale=1.0">' . "\n"
+        . '    <meta name="robots" content="noindex">' . "\n"
+        . '    <title>' . e($title) . '</title>' . "\n"
+        . '    <link rel="stylesheet" href="' . e($prefix) . 'assets/bootstrap-5.3.3/css/bootstrap.min.css">' . "\n"
+        . '</head>' . "\n"
+        . '<body class="bg-body-tertiary">' . "\n"
+        . '<main class="container py-5" style="max-width: 40rem;">' . "\n"
+        . '    <div class="card shadow-sm">' . "\n"
+        . '        <div class="card-body p-4">' . "\n"
+        . '            <h1 class="h4 mb-3">' . e($title) . '</h1>' . "\n"
+        . '            <div id="pcErrorMessage" class="alert alert-danger" role="alert">' . e($message) . '</div>' . "\n"
+        . '            <a id="pcErrorBack" class="btn btn-primary" href="' . e($linkUrl) . '">' . e($linkText) . '</a>' . "\n"
+        . '        </div>' . "\n"
+        . '    </div>' . "\n"
+        . '</main>' . "\n"
+        . '</body>' . "\n"
+        . '</html>' . "\n";
+    exit;
+}
+
+/**
+ * Größe aus einer php.ini-Angabe wie „55M“ in Byte (0 = unbegrenzt/unbekannt).
+ */
+function pc_ini_bytes(string $directive): int
+{
+    $value = trim((string) ini_get($directive));
+    if ($value === '') {
+        return 0;
+    }
+
+    return max(0, ini_parse_quantity($value));
+}
+
+/**
+ * Byte-Angabe für Meldungen, z. B. „50 MB“.
+ */
+function pc_format_bytes(int $bytes): string
+{
+    if ($bytes >= 1048576) {
+        return str_replace('.', ',', (string) round($bytes / 1048576, 1)) . ' MB';
+    }
+    if ($bytes >= 1024) {
+        return (string) round($bytes / 1024) . ' KB';
+    }
+
+    return $bytes . ' Byte';
+}
+
+/**
+ * true, wenn ein POST größer als post_max_size war: PHP verwirft dann alle
+ * Felder samt CSRF-Token, $_POST und $_FILES sind leer.
+ */
+function pc_post_too_large(): bool
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST' || $_POST !== [] || $_FILES !== []) {
+        return false;
+    }
+    $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+    $limit = pc_ini_bytes('post_max_size');
+
+    return $limit > 0 && $length > $limit;
 }
 
 /**
@@ -338,29 +607,48 @@ function csrf_validate(): bool
 }
 
 /**
- * Validate CSRF token and die with error if invalid
- * Use at the beginning of POST handlers
+ * Validate CSRF token and stop with an error page if invalid.
+ * Use at the beginning of POST handlers.
+ *
+ * Das Token gilt für die ganze Sitzung (erneuert wird es nur beim Anmelden),
+ * damit mehrere Tabs nebeneinander funktionieren.
  */
 function csrf_check(): void
 {
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
         return;
     }
-    if (!csrf_validate()) {
-        if (PHP_SAPI === 'cli') {
-            throw new RuntimeException('CSRF validation failed');
-        }
-        if (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-        http_response_code(403);
-        die('<center><b>Sicherheitsfehler: Ungültiges CSRF-Token. Bitte lade die Seite neu.</b></center>');
+    if (csrf_validate()) {
+        return;
     }
-    csrf_regenerate();
+    if (PHP_SAPI === 'cli') {
+        throw new RuntimeException('CSRF validation failed');
+    }
+
+    $back = pc_same_host_referer();
+    if (pc_post_too_large()) {
+        pc_error_page(
+            413,
+            'Daten zu groß',
+            'Die gesendeten Daten sind größer als erlaubt (höchstens '
+            . pc_format_bytes(pc_ini_bytes('post_max_size')) . ' auf einmal). '
+            . 'Bitte wähle kleinere Dateien und versuche es noch einmal.',
+            $back,
+            'Zurück zum Formular'
+        );
+    }
+    pc_error_page(
+        403,
+        'Sicherheitsprüfung fehlgeschlagen',
+        'Das Formular ist abgelaufen oder wurde nicht von dieser Seite abgeschickt. '
+        . 'Bitte lade das Formular neu und versuche es noch einmal.',
+        $back,
+        $back !== '' ? 'Formular neu laden' : ''
+    );
 }
 
 /**
- * Regenerate CSRF token (use after successful form submission)
+ * Regenerate CSRF token (beim Anmelden; nicht nach jedem Formular)
  */
 function csrf_regenerate(): void
 {
@@ -397,6 +685,182 @@ function login_csrf_validate(): bool
         return false;
     }
     return hash_equals($sessionToken, $postToken);
+}
+
+// =============================================================================
+// Gemeinsame Helfer (seit 2.4)
+// =============================================================================
+
+if (!defined('PC_VERSION')) {
+    define('PC_VERSION', '2.4.0');
+}
+
+/** Vorgabe der Ligen, solange in der Konfiguration keine eigenen stehen. */
+const PC_DEFAULT_LEAGUES = ['Freundschaftsspiel', 'Training', 'Liga', 'Turnier'];
+
+/**
+ * Prüft eine Web-Adresse (Homepage, Bild): nur http:// und https://.
+ * Leere Eingaben sind Sache des Aufrufers. Zeichen, die in einer Adresse
+ * nichts verloren haben und nur zum Ausbrechen aus HTML taugen
+ * (" < > ` \ und Steuerzeichen), werden abgelehnt.
+ */
+function pc_valid_url(string $url): bool
+{
+    $url = trim($url);
+    if ($url === '' || preg_match('/[\x00-\x20\x7f"<>`\\\\]/', $url) === 1
+        || filter_var($url, FILTER_VALIDATE_URL) === false
+    ) {
+        return false;
+    }
+    $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+
+    return $scheme === 'http' || $scheme === 'https';
+}
+
+/**
+ * Prüft ein neues Passwort nach denselben Regeln an allen Stellen.
+ * Das Passwort wird nicht getrimmt: gespeichert wird genau, was beim
+ * Anmelden eingegeben werden muss.
+ *
+ * @return string|null Fehlermeldung oder null, wenn das Passwort taugt
+ */
+function pc_password_problem(string $password): ?string
+{
+    if (trim($password) === '') {
+        return 'Bitte gib ein Passwort ein.';
+    }
+    if (mb_strlen($password, 'UTF-8') < 8) {
+        return 'Das Passwort muss mindestens 8 Zeichen lang sein.';
+    }
+    if (mb_strlen($password, 'UTF-8') > 100) {
+        return 'Das Passwort darf höchstens 100 Zeichen lang sein.';
+    }
+    if ($password !== trim($password)) {
+        return 'Das Passwort darf nicht mit einem Leerzeichen beginnen oder enden.';
+    }
+
+    return null;
+}
+
+/**
+ * Zerlegt ein Map-Ergebnis „eigene:gegner“, etwa „13:11“.
+ *
+ * @return array{0:int,1:int}|null null bei leerem oder ungültigem Wert
+ */
+function pc_parse_result(?string $raw): ?array
+{
+    if ($raw === null || !preg_match('/^\s*(\d{1,3})\s*:\s*(\d{1,3})\s*$/', $raw, $m)) {
+        return null;
+    }
+
+    return [(int) $m[1], (int) $m[2]];
+}
+
+/**
+ * Gesamtergebnis eines Clanwars – eine Regel für Startseite, Clanwar-Liste,
+ * Statistik und Adminbereich.
+ *
+ * Gezählt werden die Runden aller Maps, die einen Namen UND ein gültiges
+ * Ergebnis haben. Ohne ein solches Map-Ergebnis ist der Clanwar „offen“
+ * (ein Termin).
+ *
+ * @param array<string, mixed> $row Zeile aus pc_wars
+ * @return array{own:int, enemy:int, maps:int, status:'open'|'won'|'draw'|'lost', label:string}
+ */
+function pc_war_result(array $row): array
+{
+    $own = 0;
+    $enemy = 0;
+    $maps = 0;
+    for ($i = 1; $i <= 3; $i++) {
+        $name = trim((string) ($row['map' . $i] ?? ''));
+        $res = pc_parse_result(isset($row['res' . $i]) ? (string) $row['res' . $i] : null);
+        if ($name === '' || $res === null) {
+            continue;
+        }
+        $own += $res[0];
+        $enemy += $res[1];
+        $maps++;
+    }
+
+    if ($maps === 0) {
+        $status = 'open';
+    } elseif ($own > $enemy) {
+        $status = 'won';
+    } elseif ($own === $enemy) {
+        $status = 'draw';
+    } else {
+        $status = 'lost';
+    }
+    $labels = ['open' => 'Offen', 'won' => 'Gewonnen', 'draw' => 'Unentschieden', 'lost' => 'Verloren'];
+
+    return ['own' => $own, 'enemy' => $enemy, 'maps' => $maps, 'status' => $status, 'label' => $labels[$status]];
+}
+
+/**
+ * Ligen aus der Konfiguration (eine je Zeile), sonst die Vorgabe.
+ *
+ * @return list<string>
+ */
+function pc_leagues(): array
+{
+    global $settings;
+
+    $raw = (string) ($settings['leagues'] ?? '');
+    $list = [];
+    foreach (preg_split('/\R/u', $raw) ?: [] as $line) {
+        $line = trim($line);
+        if ($line !== '' && !in_array($line, $list, true)) {
+            $list[] = $line;
+        }
+    }
+
+    return $list !== [] ? $list : PC_DEFAULT_LEAGUES;
+}
+
+/** Adresse des Adminbereichs aus der Konfiguration („Adresse der Clanseite“ + admin/). */
+function pc_admin_url(): string
+{
+    global $settings;
+
+    $base = trim((string) ($settings['url'] ?? ''));
+    if ($base === '') {
+        return 'admin/';
+    }
+
+    return rtrim($base, '/') . '/admin/';
+}
+
+/**
+ * Verschickt eine Text-Mail in UTF-8 mit Clanname als Absendername.
+ * Absender ist „Absender-Adresse“ aus der Konfiguration, ersatzweise
+ * noreply@<Host>.
+ */
+function pc_mail(string $to, string $subject, string $body): bool
+{
+    global $settings;
+
+    $to = trim($to);
+    if (!validate_email($to)) {
+        return false;
+    }
+
+    $from = trim((string) ($settings['mail_from'] ?? ''));
+    if (!validate_email($from)) {
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+        $host = preg_replace('/[^A-Za-z0-9.\-]/', '', explode(':', $host)[0]) ?: 'localhost';
+        $from = 'noreply@' . $host;
+    }
+    $name = trim((string) ($settings['clanname'] ?? 'PowerClan'));
+    $name = str_replace(["\r", "\n"], '', $name !== '' ? $name : 'PowerClan');
+
+    $headers = 'From: ' . mb_encode_mimeheader($name, 'UTF-8', 'Q') . ' <' . $from . ">\r\n"
+        . "MIME-Version: 1.0\r\n"
+        . "Content-Type: text/plain; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: 8bit\r\n"
+        . 'X-Mailer: PowerClan ' . PC_VERSION;
+
+    return @mail($to, mb_encode_mimeheader($subject, 'UTF-8', 'Q'), str_replace("\r\n", "\n", $body), $headers);
 }
 
 // =============================================================================

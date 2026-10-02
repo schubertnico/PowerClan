@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 /**
  * PowerClan - PHP/MySQL Clan Portal
- * Edit Member
+ * Mitglied bearbeiten
+ *
+ * Superadmins bearbeiten alle anderen Mitglieder samt Rechten. Wer nur
+ * „Mitglieder bearbeiten“ darf, ändert die Profildaten anderer Mitglieder,
+ * aber keine Rechte, keine Superadmins, keine Mitglieder mit Rechten, die er
+ * selbst nicht hat, und nicht sich selbst – dafür gibt es das Profil (H1).
  *
  * @copyright 2001-2026 PowerScripts
  * @license   MIT License
@@ -12,13 +17,11 @@ declare(strict_types=1);
  */
 
 /** @var mysqli $conn */
-/** @var string $admin_tbl1 */
-/** @var string $admin_tbl2 */
-/** @var string $admin_tbl3 */
 /** @var array<string, mixed> $settings */
 /** @var array<string, mixed> $pcadmin */
 
 include __DIR__ . '/header.inc.php';
+require_once __DIR__ . '/member.inc.php';
 ?>
 <!--MAINPAGE-->
 
@@ -26,350 +29,194 @@ include __DIR__ . '/header.inc.php';
 // CSRF-Schutz (BUG-017)
 csrf_check();
 
-if (($pcadmin['member_edit'] ?? '') === 'YES' || ($pcadmin['superadmin'] ?? '') === 'YES') {
-    $memberid = $_GET['memberid'] ?? '';
+if (!pc_can('member_edit')) {
+    echo '<div class="alert alert-warning" role="alert">Du hast keinen Zugang zu dieser Funktion!</div>';
+} else {
+    $memberidInt = pc_member_id_param($_GET, 'memberid');
+    $row = pc_member_load($conn, $memberidInt);
 
-    if (!empty($memberid)) {
-        $stmt = db_prepare($conn, 'SELECT * FROM pc_members WHERE id = ?');
-        $memberidInt = (int) $memberid;
-        $stmt->bind_param('i', $memberidInt);
-        $stmt->execute();
-        $result = $stmt->get_result();
-        if ($result === false) {
-            throw new RuntimeException('Failed to get result');
+    if ($memberidInt === 0) {
+        echo '<div class="alert alert-warning" role="alert">'
+            . 'Bitte wähle ein Mitglied aus. '
+            . '<a class="alert-link" href="choosemember.php">Zur Übersicht</a></div>';
+    } elseif ($row === null) {
+        echo '<div class="alert alert-warning" role="alert">'
+            . 'Das gewählte Mitglied existiert nicht. '
+            . '<a class="alert-link" href="choosemember.php">Zur Übersicht</a></div>';
+    } elseif (($denied = pc_member_edit_denied($pcadmin, $row)) !== null) {
+        if ((int) $row['id'] === (int) ($pcadmin['id'] ?? 0)) {
+            echo '<div class="alert alert-info" role="alert" id="pcMemberEditSelf">'
+                . 'Deine eigenen Daten änderst Du im <a class="alert-link" href="profile.php">Profil</a>.</div>';
+        } else {
+            echo '<div class="alert alert-danger" role="alert">' . e($denied)
+                . ' <a class="alert-link" href="choosemember.php">Zur Übersicht</a></div>';
         }
-        $num = mysqli_num_rows($result);
+    } else {
+        $rowId = (int) $row['id'];
+        $values = pc_member_profile_from_row($row);
+        $rightsShown = $row;
+        $errors = [];
 
-        if ($num === 1) {
-            $row = mysqli_fetch_array($result, MYSQLI_ASSOC);
-            $stmt->close();
-            if (!is_array($row)) {
-                throw new RuntimeException('Failed to fetch member data');
+        if (($_GET['editmember'] ?? '') === 'YES' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            $values = pc_member_profile_input($_POST);
+            // Passwörter nie trimmen: gespeichert wird genau, was beim Anmelden eingegeben wird.
+            $password1 = pc_member_post_string($_POST, 'password1');
+            $password2 = pc_member_post_string($_POST, 'password2');
+
+            $errors = pc_member_profile_errors($values, true);
+            $passwordProblem = pc_member_new_password_problem($password1, $password2);
+            if ($passwordProblem !== null) {
+                $errors['password1'] = $passwordProblem;
             }
-            $rowId = (int) $row['id'];
+            if (!isset($errors['nick']) && !isset($errors['email'])) {
+                $errors += pc_member_duplicate_errors($conn, $values['nick'], $values['email'], $rowId);
+            }
+            // Rechte nur vom Superadmin, sonst bleiben die gespeicherten Rechte.
+            $rights = pc_member_rights_to_store($pcadmin, $_POST, $row);
+            $rightsShown = $rights;
 
-            $editmember = $_GET['editmember'] ?? '';
-
-            if ($editmember === 'YES' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-                // Get POST data
-                $nick = trim($_POST['nick'] ?? '');
-                $email = trim($_POST['email'] ?? '');
-                $password1 = $_POST['password1'] ?? '';
-                $password2 = $_POST['password2'] ?? '';
-                $work = trim($_POST['work'] ?? '');
-                $icq = (int) ($_POST['icq'] ?? 0);              // BUG-018: int statt string
-                $homepage = trim($_POST['homepage'] ?? '');
-                $realname = trim($_POST['realname'] ?? '');
-                $age = (int) ($_POST['age'] ?? 0);              // BUG-018: int statt string
-                $hardware = strip_tags(trim($_POST['hardware'] ?? ''));
-                $info = strip_tags(trim($_POST['info'] ?? ''));
-                $pic = trim($_POST['pic'] ?? '');
-
-                if ($age < 0 || $age > 99) {
-                    echo '<div class="alert alert-danger" role="alert">'
-                        . 'Alter muss zwischen 0 und 99 liegen. '
-                        . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-                    include __DIR__ . '/footer.inc.php';
-                    exit;
-                }
-
-                // Get permission checkboxes
-                $member_add = ($_POST['member_add'] ?? '') === 'YES' ? 'YES' : 'NO';
-                $member_edit = ($_POST['member_edit'] ?? '') === 'YES' ? 'YES' : 'NO';
-                $member_del = ($_POST['member_del'] ?? '') === 'YES' ? 'YES' : 'NO';
-                $news_add = ($_POST['news_add'] ?? '') === 'YES' ? 'YES' : 'NO';
-                $news_edit = ($_POST['news_edit'] ?? '') === 'YES' ? 'YES' : 'NO';
-                $news_del = ($_POST['news_del'] ?? '') === 'YES' ? 'YES' : 'NO';
-                $wars_add = ($_POST['wars_add'] ?? '') === 'YES' ? 'YES' : 'NO';
-                $wars_edit = ($_POST['wars_edit'] ?? '') === 'YES' ? 'YES' : 'NO';
-                $wars_del = ($_POST['wars_del'] ?? '') === 'YES' ? 'YES' : 'NO';
-
-                // Validation
-                if (empty($nick) || empty($email)) {
-                    echo '<div class="alert alert-danger" role="alert">'
-                        . 'Bitte gib Nickname und E-Mail an! '
-                        . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-                    include __DIR__ . '/footer.inc.php';
-                    exit;
-                }
-
-                // Check for duplicate
-                $checkStmt = db_prepare($conn, 'SELECT id FROM pc_members WHERE (email = ? OR nick = ?) AND id != ?');
-                $checkStmt->bind_param('ssi', $email, $nick, $rowId);
-                $checkStmt->execute();
-                $checkResult = $checkStmt->get_result();
-                if ($checkResult === false) {
-                    throw new RuntimeException('Failed to get result');
-                }
-                if (mysqli_num_rows($checkResult) !== 0) {
-                    echo '<div class="alert alert-danger" role="alert">'
-                        . 'Es gibt schon einen Member mit dieser E-Mail oder diesem Nickname! '
-                        . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-                    $checkStmt->close();
-                    include __DIR__ . '/footer.inc.php';
-                    exit;
-                }
-                $checkStmt->close();
-
-                // Validate email
-                if (!validate_email($email)) {
-                    echo '<div class="alert alert-danger" role="alert">'
-                        . 'Die angegebene E-Mail-Adresse ist ungültig! '
-                        . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-                    include __DIR__ . '/footer.inc.php';
-                    exit;
-                }
-
-                // Password validation
-                if (
-                    ($password1 !== '' && $password2 === '')
-                    || ($password1 === '' && $password2 !== '')
-                ) {
-                    $nickEsc = e($row['nick'] ?? '');
-                    echo '<div class="alert alert-danger" role="alert">'
-                        . "Du musst das neue Passwort für {$nickEsc} bestätigen. "
-                        . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-                    include __DIR__ . '/footer.inc.php';
-                    exit;
-                }
-                if ($password1 !== $password2) {
-                    echo '<div class="alert alert-danger" role="alert">'
-                        . 'Das neue Passwort wurde falsch bestätigt! '
-                        . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
-                    include __DIR__ . '/footer.inc.php';
-                    exit;
-                }
-
-                // Update member using prepared statement
-                // Typen-Signatur: nick s, email s, work s, realname s, icq i, homepage s, age i,
-                // hardware s, info s, pic s, 9x permission s, id i
-                $sql = 'UPDATE pc_members SET nick = ?, email = ?, work = ?, realname = ?, '
-                    . 'icq = ?, homepage = ?, age = ?, hardware = ?, info = ?, pic = ?, '
+            if ($errors === []) {
+                $age = (int) pc_member_parse_age($values['age']);
+                $sql = 'UPDATE pc_members SET nick = ?, email = ?, work = ?, realname = ?, discord = ?, '
+                    . 'homepage = ?, age = ?, hardware = ?, info = ?, pic = ?, show_email = ?, '
                     . 'member_add = ?, member_edit = ?, member_del = ?, news_add = ?, '
                     . 'news_edit = ?, news_del = ?, wars_add = ?, wars_edit = ?, wars_del = ? '
                     . 'WHERE id = ?';
-                try {
-                    $updateStmt = db_prepare($conn, $sql);
-                    $updateStmt->bind_param(
-                        'ssssisissssssssssssi',
-                        $nick,
-                        $email,
-                        $work,
-                        $realname,
-                        $icq,
-                        $homepage,
-                        $age,
-                        $hardware,
-                        $info,
-                        $pic,
-                        $member_add,
-                        $member_edit,
-                        $member_del,
-                        $news_add,
-                        $news_edit,
-                        $news_del,
-                        $wars_add,
-                        $wars_edit,
-                        $wars_del,
-                        $rowId
-                    );
-                    $updateStmt->execute();
-                    $updateStmt->close();
-                } catch (Throwable $ex) {
-                    error_log('editmember.php update failed: ' . $ex->getMessage());
-                    echo '<div class="alert alert-danger" role="alert"><strong>Fehler beim Speichern:</strong> '
-                        . e($ex->getMessage()) . '</div>';
-                    include __DIR__ . '/footer.inc.php';
-                    exit;
-                }
+                $updateStmt = db_prepare($conn, $sql);
+                $updateStmt->bind_param(
+                    'ssssssisssssssssssssi',
+                    $values['nick'],
+                    $values['email'],
+                    $values['work'],
+                    $values['realname'],
+                    $values['discord'],
+                    $values['homepage'],
+                    $age,
+                    $values['hardware'],
+                    $values['info'],
+                    $values['pic'],
+                    $values['show_email'],
+                    $rights['member_add'],
+                    $rights['member_edit'],
+                    $rights['member_del'],
+                    $rights['news_add'],
+                    $rights['news_edit'],
+                    $rights['news_del'],
+                    $rights['wars_add'],
+                    $rights['wars_edit'],
+                    $rights['wars_del'],
+                    $rowId
+                );
+                $updateStmt->execute();
+                $updateStmt->close();
 
-                $nickEsc = e($row['nick'] ?? '');
+                $nickEsc = e($values['nick']);
                 echo '<div class="alert alert-success" role="alert">'
-                    . "Der Member <strong>{$nickEsc}</strong> wurde erfolgreich editiert. "
+                    . "Das Mitglied <strong>{$nickEsc}</strong> wurde gespeichert. "
                     . '<a class="alert-link" href="choosemember.php">Zur Übersicht</a></div>';
 
-                // Update password if changed
-                if ($password1 !== '' && $password2 !== '' && $password1 === $password2) {
-                    $newPassword = password_hash(trim($password1), PASSWORD_DEFAULT);
-                    $pwStmt = db_prepare($conn, 'UPDATE pc_members SET password = ? WHERE id = ?');
-                    $pwStmt->bind_param('si', $newPassword, $rowId);
+                if ($password1 !== '') {
+                    // pw_changed meldet das Mitglied auf allen Geräten ab (checklogin()).
+                    $newHash = password_hash($password1, PASSWORD_DEFAULT);
+                    $changedAt = time();
+                    $pwStmt = db_prepare($conn, 'UPDATE pc_members SET password = ?, pw_changed = ? WHERE id = ?');
+                    $pwStmt->bind_param('sii', $newHash, $changedAt, $rowId);
                     $pwStmt->execute();
                     $pwStmt->close();
 
-                    // Send email notification
-                    $adminNick = $pcadmin['nick'] ?? 'Admin';
-                    $clanname = $settings['clanname'] ?? 'PowerClan';
-                    $memberEmail = $row['email'] ?? '';
-
-                    $subject = 'PowerClan Autoemail';
-                    $message = "Hallo {$nick},
-
-{$adminNick} hat Dein Passwort geaendert. Hier sind Deine neuen Logindaten fuer den {$clanname} Clan:
-
-Nickname: {$nick}
-E-Mail: {$email}
-Passwort: {$password1}
-
-Du kannst Deine Daten jederzeit aendern!
-
--BITTE NICHT AUF DIESE AUTOMATISCH GENERIERTE EMAIL ANTWORTEN-";
-
-                    $headers = 'From: PowerClan Automailer <powerclan@powerscripts.org>';
-                    $ok = @mail($memberEmail, $subject, $message, $headers);
-
-                    if ($ok) {
-                        echo '<div class="alert alert-info" role="alert">'
-                            . "Außerdem wurde {$nickEsc} eine E-Mail mit dem neuen Passwort zugeschickt.</div>";
+                    // Bei neuer Adresse geht die Mail an die neue Adresse.
+                    $mail = pc_member_password_mail(
+                        $values['nick'],
+                        $values['email'],
+                        $password1,
+                        (string) ($pcadmin['nick'] ?? 'Admin'),
+                        (string) ($settings['clanname'] ?? 'PowerClan'),
+                        pc_member_login_url()
+                    );
+                    $emailEsc = e($values['email']);
+                    if (pc_mail($values['email'], $mail['subject'], $mail['body'])) {
+                        echo '<div class="alert alert-info" role="alert" id="pcMemberPasswordMailed">'
+                            . "Das neue Passwort wurde an <strong>{$emailEsc}</strong> geschickt. "
+                            . "Auf anderen Geräten ist {$nickEsc} jetzt abgemeldet.</div>";
                     } else {
-                        echo '<div class="alert alert-warning" role="alert">'
-                            . "<strong>Achtung:</strong> Die Passwort-Mail an {$nickEsc} konnte nicht versendet werden &mdash; "
-                            . 'bitte das neue Passwort manuell übermitteln.</div>';
+                        echo '<div class="alert alert-warning" role="alert" id="pcMemberMailFailed">'
+                            . "<strong>Die Mail an {$emailEsc} konnte nicht verschickt werden.</strong> "
+                            . "Gib {$nickEsc} das neue Passwort bitte selbst weiter: "
+                            . '<code id="pcMemberPassword" class="user-select-all">' . e($password1) . '</code><br>'
+                            . '<small>Das Passwort wird nur dieses eine Mal angezeigt.</small></div>';
                     }
                 }
-            } else {
-                // Display edit form
-                $phpSelf = e($_SERVER['PHP_SELF']);
-                $nickEsc = e($row['nick'] ?? '');
-                $emailEsc = e($row['email'] ?? '');
-                $workEsc = e($row['work'] ?? '');
-                $icqEsc = e($row['icq'] ?? '');
-                $homepageEsc = e($row['homepage'] ?? '');
-                $realnameEsc = e($row['realname'] ?? '');
-                $ageEsc = e($row['age'] ?? '');
-                $hardwareEsc = e($row['hardware'] ?? '');
-                $infoEsc = e($row['info'] ?? '');
-                $picEsc = e($row['pic'] ?? '');
 
-                // Permission checkboxes
-                $permissions = [
-                    'member_add' => 'Member hinzufügen',
-                    'member_edit' => 'Member editieren',
-                    'member_del' => 'Member löschen',
-                    'news_add' => 'News hinzufügen',
-                    'news_edit' => 'News editieren',
-                    'news_del' => 'News löschen',
-                    'wars_add' => 'Wars hinzufügen',
-                    'wars_edit' => 'Wars editieren',
-                    'wars_del' => 'Wars löschen',
-                ];
-                ?>
-                <div class="card shadow-sm mb-4">
-                    <div class="card-header bg-body-secondary">
-                        <h1 class="h4 mb-0">Member editieren</h1>
-                    </div>
-                    <div class="card-body">
-                        <form action="<?php echo $phpSelf; ?>?memberid=<?php echo $rowId; ?>&editmember=YES" method="post" novalidate>
-                            <?php echo csrf_field(); ?>
-                            <div class="row mb-3">
-                                <label for="nick" class="col-sm-3 col-form-label">Nickname <span class="text-danger" aria-hidden="true">*</span></label>
-                                <div class="col-sm-9">
-                                    <input id="nick" name="nick" type="text" class="form-control" maxlength="100" value="<?php echo $nickEsc; ?>" required>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="email" class="col-sm-3 col-form-label">E-Mail <span class="text-danger" aria-hidden="true">*</span></label>
-                                <div class="col-sm-9">
-                                    <input id="email" name="email" type="email" class="form-control" maxlength="400" value="<?php echo $emailEsc; ?>" required>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="password1" class="col-sm-3 col-form-label">Neues Passwort</label>
-                                <div class="col-sm-9">
-                                    <input id="password1" name="password1" type="password" class="form-control mb-2" maxlength="72" autocomplete="new-password" aria-describedby="pwHelp">
-                                    <input id="password2" name="password2" type="password" class="form-control" maxlength="72" autocomplete="new-password" placeholder="Passwort bestätigen">
-                                    <div id="pwHelp" class="form-text">Leer lassen, wenn das Passwort nicht geändert werden soll.</div>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="work" class="col-sm-3 col-form-label">Aufgabe</label>
-                                <div class="col-sm-9">
-                                    <input id="work" name="work" type="text" class="form-control" maxlength="200" value="<?php echo $workEsc; ?>">
-                                    <div class="form-text">Die Aufgabe, die der Member im Clan übernimmt.</div>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="icq" class="col-sm-3 col-form-label">ICQ-Nummer</label>
-                                <div class="col-sm-9">
-                                    <input id="icq" name="icq" type="number" class="form-control" min="0" maxlength="10" value="<?php echo $icqEsc; ?>">
-                                    <div class="form-text">0 = keine Angabe.</div>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="homepage" class="col-sm-3 col-form-label">Homepage</label>
-                                <div class="col-sm-9">
-                                    <input id="homepage" name="homepage" type="url" class="form-control" maxlength="250" value="<?php echo $homepageEsc; ?>" placeholder="https://...">
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="realname" class="col-sm-3 col-form-label">Realname</label>
-                                <div class="col-sm-9">
-                                    <input id="realname" name="realname" type="text" class="form-control" maxlength="200" value="<?php echo $realnameEsc; ?>">
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="age" class="col-sm-3 col-form-label">Alter</label>
-                                <div class="col-sm-9">
-                                    <input id="age" name="age" type="number" min="0" max="99" class="form-control" value="<?php echo $ageEsc; ?>">
-                                    <div class="form-text">0 = keine Angabe.</div>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="hardware" class="col-sm-3 col-form-label">Hardware</label>
-                                <div class="col-sm-9">
-                                    <textarea id="hardware" name="hardware" class="form-control" rows="4"><?php echo $hardwareEsc; ?></textarea>
-                                    <div class="form-text">Informationen über die Hardware des Members.</div>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="info" class="col-sm-3 col-form-label">Persönliche Infos</label>
-                                <div class="col-sm-9">
-                                    <textarea id="info" name="info" class="form-control" rows="4"><?php echo $infoEsc; ?></textarea>
-                                    <div class="form-text">Persönliche Informationen über den Member (Hobbies, Job, ...).</div>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
-                                <label for="pic" class="col-sm-3 col-form-label">Bild-URL</label>
-                                <div class="col-sm-9">
-                                    <input id="pic" name="pic" type="url" class="form-control" maxlength="250" value="<?php echo $picEsc; ?>" placeholder="https://...">
-                                </div>
-                            </div>
-                            <fieldset class="row mb-4">
-                                <legend class="col-sm-3 col-form-label pt-0">Adminrechte</legend>
-                                <div class="col-sm-9">
-                                    <?php foreach ($permissions as $key => $label):
-                                        $checked = (($row[$key] ?? '') === 'YES') ? ' checked' : '';
-                                        ?>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="checkbox" id="perm_<?php echo $key; ?>" name="<?php echo $key; ?>" value="YES"<?php echo $checked; ?>>
-                                            <label class="form-check-label" for="perm_<?php echo $key; ?>"><?php echo e($label); ?></label>
-                                        </div>
-                                    <?php endforeach; ?>
-                                    <div class="form-text mt-1">Superadmin-Rechte können hier nicht gesetzt werden.</div>
-                                </div>
-                            </fieldset>
-                            <div class="d-flex flex-wrap gap-2">
-                                <button type="submit" class="btn btn-primary">Member editieren</button>
-                                <button type="reset" class="btn btn-outline-secondary">Daten zurücksetzen</button>
-                                <a class="btn btn-link ms-auto" href="choosemember.php">Abbrechen</a>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-                <?php
+                $row = pc_member_load($conn, $rowId) ?? $row;
+                $values = pc_member_profile_from_row($row);
+                $rightsShown = $row;
             }
-        } else {
-            $stmt->close();
-            echo '<div class="alert alert-warning" role="alert">'
-                . 'Der gewählte Member existiert nicht. '
-                . '<a class="alert-link" href="choosemember.php">Zur Übersicht</a></div>';
         }
-    } else {
-        echo '<div class="alert alert-warning" role="alert">'
-            . 'Bitte wähle einen Member aus. '
-            . '<a class="alert-link" href="choosemember.php">Zur Übersicht</a></div>';
+
+        echo pc_member_errors_alert($errors);
+        $mayGrant = pc_member_may_grant_rights($pcadmin, $row);
+        $targetIsSuperadmin = pc_member_is_superadmin($row);
+        ?>
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-body-secondary d-flex flex-wrap align-items-center gap-2">
+                <h1 class="h4 mb-0">Mitglied bearbeiten</h1>
+                <span class="text-body-secondary"><?php echo e($row['nick'] ?? ''); ?></span>
+                <?php if ($targetIsSuperadmin): ?>
+                    <span class="badge text-bg-warning">Superadmin</span>
+                <?php endif; ?>
+            </div>
+            <div class="card-body">
+                <form action="editmember.php?memberid=<?php echo $rowId; ?>&amp;editmember=YES" method="post" novalidate>
+                    <?php echo csrf_field(); ?>
+                    <div class="row mb-3">
+                        <label for="nick" class="col-sm-3 col-form-label">Nickname <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="nick" name="nick" type="text" class="form-control<?php echo pc_member_invalid($errors, 'nick'); ?>" maxlength="<?php echo PC_MEMBER_MAXLEN['nick']; ?>" value="<?php echo e($values['nick']); ?>" required>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label for="work" class="col-sm-3 col-form-label">Aufgabe</label>
+                        <div class="col-sm-9">
+                            <input id="work" name="work" type="text" class="form-control<?php echo pc_member_invalid($errors, 'work'); ?>" maxlength="<?php echo PC_MEMBER_MAXLEN['work']; ?>" value="<?php echo e($values['work']); ?>" aria-describedby="workHelp">
+                            <div id="workHelp" class="form-text">Steht öffentlich in der Mitgliederliste, zum Beispiel Mitglied, Leader oder Taktiker.</div>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label for="email" class="col-sm-3 col-form-label">E-Mail-Adresse <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="email" name="email" type="email" class="form-control<?php echo pc_member_invalid($errors, 'email'); ?>" maxlength="<?php echo PC_MEMBER_MAXLEN['email']; ?>" value="<?php echo e($values['email']); ?>" required aria-describedby="emailHelp">
+                            <div id="emailHelp" class="form-text">Damit meldet sich das Mitglied an.</div>
+                        </div>
+                    </div>
+                    <?php echo pc_member_profile_fields($values, $errors, false); ?>
+                    <hr class="mt-0 mb-3">
+                    <div class="row mb-4">
+                        <label for="password1" class="col-sm-3 col-form-label">Neues Passwort</label>
+                        <div class="col-sm-9">
+                            <input id="password1" name="password1" type="password" class="form-control mb-2<?php echo pc_member_invalid($errors, 'password1'); ?>" maxlength="100" autocomplete="new-password" aria-describedby="pwHelp">
+                            <label for="password2" class="visually-hidden">Neues Passwort wiederholen</label>
+                            <input id="password2" name="password2" type="password" class="form-control<?php echo pc_member_invalid($errors, 'password1'); ?>" maxlength="100" autocomplete="new-password" placeholder="Neues Passwort wiederholen">
+                            <div id="pwHelp" class="form-text">Leer lassen, wenn das Passwort bleiben soll. Mindestens 8 Zeichen, kein Leerzeichen am Anfang oder Ende. Das Mitglied bekommt das neue Passwort per Mail und wird auf anderen Geräten abgemeldet.</div>
+                        </div>
+                    </div>
+                    <?php
+        if ($mayGrant) {
+            echo pc_member_rights_fieldset($rightsShown, 'Superadmin wird man hier nicht.');
+        } elseif ($targetIsSuperadmin) {
+            echo pc_member_rights_note('Superadmins haben immer alle Rechte.');
+        } else {
+            echo pc_member_rights_note('Rechte vergibt nur ein Superadmin.');
+        }
+        ?>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary" id="pcMemberSubmit">Speichern</button>
+                        <a class="btn btn-link ms-auto" href="choosemember.php">Abbrechen</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <?php
     }
-} else {
-    echo '<div class="alert alert-warning" role="alert">Du hast keinen Zugang zu dieser Funktion!</div>';
 }
 ?>
 

@@ -11,15 +11,14 @@ declare(strict_types=1);
  * @link      https://github.com/schubertnico/PowerClan.git
  */
 
-// Safely include footer file if configured and exists
-$footerFile = $settings['footer'] ?? '';
-if (empty($footerFile) || !is_string($footerFile)) {
-    // Fallback auf das Bootstrap-Standardlayout, falls die Konfiguration keinen Footer benennt.
-    $footerFile = 'footer.pc';
-}
-// Security: Only allow files from the current directory
-$footerFile = basename($footerFile);
+/** @var array<string, mixed> $settings */
+
+// Erlaubte Footer-Datei aus der Konfiguration, sonst die mitgelieferte footer.pc
+// (pc_layout_file() stammt aus header.inc.php).
+$footerFile = function_exists('pc_layout_file')
+    ? pc_layout_file($settings['footer'] ?? '', 'footer.pc')
+    : 'footer.pc';
 $footerPath = __DIR__ . '/' . $footerFile;
-if (file_exists($footerPath) && is_file($footerPath)) {
+if (is_file($footerPath)) {
     include $footerPath;
 }

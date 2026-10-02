@@ -7,17 +7,17 @@
 */
 
 /* ==========================================================================
-   PowerClan-spezifische Ergaenzungen zu Bootstrap 5
-   Schwerpunkt: Lesbarkeit und Kontrast (auch fuer Nutzer mit Sehschwaeche)
+   PowerClan-spezifische Ergänzungen zu Bootstrap 5
+   Schwerpunkt: Lesbarkeit und Kontrast (auch für Nutzer mit Sehschwäche)
    ==========================================================================
-   Bootstrap-Default-Werte werden gezielt verstaerkt:
-   - Sekundaer-Texte (text-body-secondary, link-secondary, form-text) sind
-     standardmaessig sehr blass; hier wird der Kontrast auf >= 7:1 angehoben.
+   Bootstrap-Default-Werte werden gezielt verstärkt:
+   - Sekundär-Texte (text-body-secondary, link-secondary, form-text) sind
+     standardmäßig sehr blass; hier wird der Kontrast auf >= 7:1 angehoben.
    - Standard-Links bekommen immer einen Unterstrich, damit sie nicht nur
-     ueber Farbe erkennbar sind.
-   - Status-Farben fuer War-Ergebnisse werden als Badge-aehnliche Pillen
-     mit weisser Schrift auf gesaettigtem Hintergrund umgesetzt, damit auch
-     bei Farbsehschwaeche Kontrast und Bedeutung klar bleiben.
+     über Farbe erkennbar sind.
+   - Status-Farben für War-Ergebnisse werden als Badge-ähnliche Pillen
+     mit weißer Schrift auf gesättigtem Hintergrund umgesetzt, damit auch
+     bei Farbsehschwäche Kontrast und Bedeutung klar bleiben.
    - Im Dunkelbereich (Navbar, Logout-Button) werden helle, satte Farben
      verwendet, niemals Blau auf Schwarz.
 */
@@ -35,7 +35,7 @@ a:not(.btn):not(.nav-link):not(.navbar-brand):not(.dropdown-item):not(.list-grou
     text-underline-offset: 0.15em;
 }
 
-/* Dunkler Blauton statt Bootstrap-Default #0d6efd, fuer >= 7:1 Kontrast auf Weiss. */
+/* Dunkler Blauton statt Bootstrap-Default #0d6efd, für >= 7:1 Kontrast auf Weiß. */
 a:not(.btn):not(.nav-link):not(.navbar-brand):not(.text-white):not(.link-light):not(.link-secondary):not(.alert-link):not(.visually-hidden-focusable) {
     color: #0a4ea4;
 }
@@ -55,7 +55,7 @@ a:not(.btn):not(.nav-link):not(.navbar-brand):not(.text-white):not(.link-light):
     color: #000 !important;
 }
 
-/* --- Sekundaer-Text mit deutlich hoeherem Kontrast ------------------------ */
+/* --- Sekundär-Text mit deutlich höherem Kontrast ------------------------ */
 
 .text-body-secondary,
 .text-secondary {
@@ -69,7 +69,7 @@ small.text-secondary {
     color: #343a40 !important;
 }
 
-/* --- Form-Hilfetexte: groesser und dunkler -------------------------------- */
+/* --- Form-Hilfetexte: größer und dunkler -------------------------------- */
 
 .form-text {
     color: #343a40;
@@ -107,6 +107,17 @@ small.text-secondary {
     color: #fff;
 }
 
+/* Lange Clannamen auf schmalen Bildschirmen kürzen, damit der Menüknopf
+   daneben Platz behält. */
+.navbar > .container > .navbar-brand {
+    max-width: calc(100% - 4.5rem);
+}
+@media (min-width: 992px) {
+    .navbar > .container > .navbar-brand {
+        max-width: 50%;
+    }
+}
+
 /* Brand-Badge im Dunkelbereich - heller Hintergrund, dunkler Text */
 .navbar .navbar-brand .badge.text-bg-secondary {
     background-color: #f1f3f5 !important;
@@ -114,7 +125,7 @@ small.text-secondary {
 }
 
 /* Logout-Button im Dunkelbereich: warmes Gelb mit schwarzem Text statt
-   dunner Outline-Variante. Bedeutung wird zusaetzlich ueber Beschriftung
+   dünner Outline-Variante. Bedeutung wird zusätzlich über Beschriftung
    transportiert. */
 .navbar .btn-outline-warning {
     --bs-btn-color: #000;
@@ -129,7 +140,7 @@ small.text-secondary {
     --bs-btn-active-border-color: #ffd451;
 }
 
-/* Helle "Oeffentliche Seite" / Public-Toggle-Buttons im Dunkelbereich */
+/* Helle "Öffentliche Seite" / Public-Toggle-Buttons im Dunkelbereich */
 .navbar .btn-outline-light {
     font-weight: 500;
 }
@@ -148,8 +159,8 @@ small.text-secondary {
     color: #212529;
 }
 
-/* --- Status-Farben fuer War-Ergebnisse als Pillen, weisse Schrift --------- */
-/* Bedeutung wird hier zusaetzlich durch aria-label/title transportiert. */
+/* --- Status-Farben für War-Ergebnisse als Pillen, weiße Schrift --------- */
+/* Bedeutung wird hier zusätzlich durch aria-label/title transportiert. */
 
 .pc-result {
     display: inline-block;
@@ -170,41 +181,41 @@ small.text-secondary {
 }
 
 .pc-result-draw {
-    /* satteres, dunkles Gelb-Braun statt #ffc107 - lesbar auch bei Sehschwaeche */
+    /* satteres, dunkles Gelb-Braun statt #ffc107 - lesbar auch bei Sehschwäche */
     background-color: #997404;
 }
 
 /* --- Stat-Cards in wars.php: Bedeutung doppelt transportiert -------------- */
-/* Bootstrap text-bg-warning hat dunklen Text auf hellem Gelb - das ist fuer
-   sich okay. Wir setzen aber zusaetzlich deutliche Border und dickeres
-   Schriftgewicht, damit auch bei Sehschwaeche jeder Block klar abgegrenzt
+/* Bootstrap text-bg-warning hat dunklen Text auf hellem Gelb - das ist für
+   sich okay. Wir setzen aber zusätzlich deutliche Border und dickeres
+   Schriftgewicht, damit auch bei Sehschwäche jeder Block klar abgegrenzt
    bleibt. */
-.row[aria-label="War-Statistik"] .card {
+.row[aria-label$="Statistik"] .card {
     border: 2px solid rgba(0, 0, 0, 0.18);
 }
-.row[aria-label="War-Statistik"] .card .display-6 {
+.row[aria-label$="Statistik"] .card .display-6 {
     font-weight: 800;
 }
 
-/* Spezifische Overrides: Bootstrap-Default-Farben sind fuer Sehschwaeche
-   teils zu hell. Wir nutzen die "text-emphasis"-Variante mit weisser Schrift. */
-.row[aria-label="War-Statistik"] .card.text-bg-success {
+/* Spezifische Overrides: Bootstrap-Default-Farben sind für Sehschwäche
+   teils zu hell. Wir nutzen die "text-emphasis"-Variante mit weißer Schrift. */
+.row[aria-label$="Statistik"] .card.text-bg-success {
     background-color: #0f5132 !important;
     color: #fff !important;
 }
-.row[aria-label="War-Statistik"] .card.text-bg-danger {
+.row[aria-label$="Statistik"] .card.text-bg-danger {
     background-color: #842029 !important;
     color: #fff !important;
 }
-.row[aria-label="War-Statistik"] .card.text-bg-warning {
+.row[aria-label$="Statistik"] .card.text-bg-warning {
     background-color: #997404 !important;
     color: #fff !important;
 }
-.row[aria-label="War-Statistik"] .card.text-bg-secondary {
+.row[aria-label$="Statistik"] .card.text-bg-secondary {
     background-color: #495057 !important;
     color: #fff !important;
 }
-.row[aria-label="War-Statistik"] .card.text-bg-primary {
+.row[aria-label$="Statistik"] .card.text-bg-primary {
     background-color: #0a4ea4 !important;
     color: #fff !important;
 }
@@ -254,6 +265,13 @@ small.text-secondary {
 
 /* --- Tabellen ------------------------------------------------------------- */
 
+/* Positionskontext für .visually-hidden-Texte in Tabellenzellen: ohne ihn
+   ragen die absolut positionierten Hilfstexte auf schmalen Bildschirmen
+   über den Rand und schieben die ganze Seite seitlich auf. */
+.table-responsive {
+    position: relative;
+}
+
 .table.table-striped > tbody > tr:nth-of-type(odd) > * {
     background-color: rgba(0, 0, 0, 0.045);
 }
@@ -265,7 +283,7 @@ small.text-secondary {
     border-bottom: 2px solid #6c757d;
 }
 
-/* --- Alerts: Links innerhalb auch unterstreichen (Bestaetigung) ----------- */
+/* --- Alerts: Links innerhalb auch unterstreichen (Bestätigung) ----------- */
 
 .alert .alert-link {
     text-decoration: underline;
@@ -284,9 +302,9 @@ small.text-secondary {
     color: #052c65;
 }
 
-/* Outline-Buttons mit dickerem Border und kontrastreichem Text fuer
-   bessere Lesbarkeit bei Sehschwaeche. Bedeutung nicht nur ueber Farbe -
-   "Editieren" / "Loeschen" steht zusaetzlich als sichtbarer Text drin. */
+/* Outline-Buttons mit dickerem Border und kontrastreichem Text für
+   bessere Lesbarkeit bei Sehschwäche. Bedeutung nicht nur über Farbe -
+   "Bearbeiten" / "Löschen" steht zusätzlich als sichtbarer Text drin. */
 .btn-outline-primary {
     --bs-btn-color: #0a4ea4;
     --bs-btn-border-color: #0a4ea4;
@@ -320,7 +338,7 @@ small.text-secondary {
     font-weight: 600;
 }
 
-/* Solid Buttons mit deutlich dunklerem Primary fuer mehr Kontrast */
+/* Solid Buttons mit deutlich dunklerem Primary für mehr Kontrast */
 .btn-primary {
     --bs-btn-bg: #0a4ea4;
     --bs-btn-border-color: #0a4ea4;
@@ -366,7 +384,7 @@ small.text-secondary {
     outline-offset: 2px;
 }
 
-/* --- Eigene Klasse fuer hellen Text auf dunklem Hintergrund (statt 50%) --- */
+/* --- Eigene Klasse für hellen Text auf dunklem Hintergrund (statt 50%) --- */
 
 .pc-on-dark {
     color: #f1f3f5 !important;
@@ -375,7 +393,7 @@ small.text-secondary {
     color: #fff !important;
 }
 
-/* --- Footer (auf bg-body / weiss): Sekundaertext klarer ------------------- */
+/* --- Footer (auf bg-body / weiß): Sekundärtext klarer ------------------- */
 
 footer .text-body-secondary {
     color: #343a40 !important;

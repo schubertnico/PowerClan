@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PowerClan\Tests\Integration;
 
+use PowerClan\Tests\Fixtures\TestDatabase;
+
 /**
  * Base class for page rendering integration tests
  *
@@ -48,11 +50,7 @@ abstract class PageTestCase extends IntegrationTestCase
         global $conn, $settings;
 
         // Reset config to known state
-        $conn->query("UPDATE pc_config SET clanname = 'TestClan', clantag = 'TC', url = 'http://localhost', "
-            . "serverpath = '/var/www/html', header = '', footer = '', "
-            . "tablebg1 = '#000000', tablebg2 = '#111111', tablebg3 = '#222222', "
-            . "clrwon = '#00FF00', clrdraw = '#FFFF00', clrlost = '#FF0000', "
-            . 'newslimit = 10, warlimit = 10 WHERE id = 1');
+        TestDatabase::resetConfig();
 
         $result = $conn->query('SELECT * FROM pc_config WHERE id = 1');
         if ($result && $result->num_rows === 1) {
@@ -72,6 +70,8 @@ abstract class PageTestCase extends IntegrationTestCase
 
         $_GET = $get;
         $_POST = $post;
+        // Wie im Browser: PHP_SELF zeigt auf die aufgerufene Seite (Navigation hebt sie hervor)
+        $_SERVER['PHP_SELF'] = '/' . basename($path);
         if ($post !== []) {
             $_SERVER['REQUEST_METHOD'] = 'POST';
         }
@@ -107,6 +107,7 @@ abstract class PageTestCase extends IntegrationTestCase
             }
             $_SESSION['member_id'] = (int) $admin['id'];
             $_SESSION['logged_in_at'] = time();
+            $_SESSION['last_activity'] = time();
         }
 
         $_GET = $get;

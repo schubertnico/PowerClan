@@ -17,7 +17,7 @@ declare(strict_types=1);
 </div>
 <footer class="border-top bg-body py-3 mt-5">
     <div class="container-fluid text-center text-body-secondary small">
-        PowerClan &copy; Copyright 2001-2026 by
+        PowerClan <?php echo e(PC_VERSION); ?> &copy; 2001–2026
         <a class="link-secondary" href="https://www.powerscripts.org" target="_blank" rel="noopener noreferrer">PowerScripts</a>
     </div>
 </footer>

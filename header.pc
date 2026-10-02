@@ -1,3 +1,14 @@
+<?php
+// Aktuelle Seite für die Hervorhebung in der Navigation
+$pcCurrentPage = basename((string) ($_SERVER['PHP_SELF'] ?? ''));
+$pcNavItem = static function (string $file, string $id, string $label) use ($pcCurrentPage): string {
+    $active = $pcCurrentPage === $file;
+
+    return '<li class="nav-item"><a id="' . $id . '" class="nav-link' . ($active ? ' active' : '') . '"'
+        . ($active ? ' aria-current="page"' : '')
+        . ' href="' . $file . '">' . $label . '</a></li>' . "\n";
+};
+?>
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -7,11 +18,11 @@
     <link rel="stylesheet" href="assets/bootstrap-5.3.3/css/bootstrap.min.css">
     <link rel="stylesheet" href="powerclan.css">
 </head>
-<body class="bg-body-tertiary">
+<body class="bg-body-tertiary d-flex flex-column min-vh-100">
 <a class="visually-hidden-focusable position-absolute top-0 start-0 m-2 btn btn-primary" href="#main-content">Zum Inhalt springen</a>
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4" aria-label="Hauptnavigation">
     <div class="container">
-        <a class="navbar-brand fw-semibold" href="index.php">
+        <a class="navbar-brand fw-semibold text-truncate" href="index.php">
             <?php echo e($settings['clanname'] ?? 'PowerClan'); ?>
             <span class="badge text-bg-secondary ms-1">[<?php echo e($settings['clantag'] ?? 'PC'); ?>]</span>
         </a>
@@ -20,12 +31,12 @@
         </button>
         <div class="collapse navbar-collapse" id="mainNav">
             <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-                <li class="nav-item"><a class="nav-link" href="index.php">Home</a></li>
-                <li class="nav-item"><a class="nav-link" href="member.php">Members</a></li>
-                <li class="nav-item"><a class="nav-link" href="wars.php">Wars</a></li>
+                <?php echo $pcNavItem('index.php', 'pcNavStart', 'Startseite'); ?>
+                <?php echo $pcNavItem('member.php', 'pcNavMitglieder', 'Mitglieder'); ?>
+                <?php echo $pcNavItem('wars.php', 'pcNavClanwars', 'Clanwars'); ?>
             </ul>
-            <a class="btn btn-outline-light" href="admin/">Mitglieder-Login</a>
+            <a id="pcNavLogin" class="btn btn-outline-light" href="admin/">Anmelden</a>
         </div>
     </div>
 </nav>
-<main id="main-content" class="container pb-5">
+<main id="main-content" class="container flex-grow-1 pb-5">

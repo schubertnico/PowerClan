@@ -33,8 +33,13 @@ Options -Indexes -MultiViews
 </Files>
 
 # -----------------------------------------------------------------------------
-# Optionaler HTTP-Basic-Auth-Layer vor dem Login-Formular.
-# Aktivierung: Kommentar entfernen und .htpasswd (außerhalb docroot!) anlegen.
+# Optionaler HTTP-Basic-Auth-Schutz vor dem Anmeldeformular.
+# PowerClan bremst falsche Anmeldungen selbst (höchstens 10 Fehlversuche je
+# IP-Adresse oder E-Mail-Adresse in 15 Minuten, Tabelle pc_login_attempts).
+# Wer den Adminbereich zusätzlich abschirmen will, aktiviert diesen Block:
+#   1. .htpasswd AUSSERHALB des Webverzeichnisses anlegen, z. B.
+#      htpasswd -c /home/clan/.htpasswd clanadmin
+#   2. Bei den vier Zeilen unten das # am Anfang entfernen und den Pfad anpassen.
 # -----------------------------------------------------------------------------
 # AuthType Basic
 # AuthName "PowerClan Admin"

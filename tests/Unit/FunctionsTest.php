@@ -216,4 +216,165 @@ class FunctionsTest extends TestCase
         $this->assertStringNotContainsString('<script>', $output);
         $this->assertStringContainsString('&lt;script&gt;', $output);
     }
+
+    #[Test]
+    public function defaultErrorBlocksDataAndPaddedJavascriptUrls(): void
+    {
+        foreach (['data:text/html,x', ' javascript:alert(1)', 'VBScript:x'] as $url) {
+            ob_start();
+            default_error($url, 'Fehler');
+            $output = (string) ob_get_clean();
+            $this->assertStringContainsString('href="#"', $output, $url);
+        }
+    }
+
+    // =========================================================================
+    // pc_render_war_map_cell() – gleiche Regel wie pc_war_result() (B02/M5)
+    // =========================================================================
+
+    #[Test]
+    public function mapCellShowsBadgeForNamedMapWithValidResult(): void
+    {
+        $endres = [0, 0];
+        $cell = pc_render_war_map_cell('de_dust2', '', '16:10', $endres);
+
+        $this->assertStringContainsString('de_dust2', $cell);
+        $this->assertStringContainsString('class="pc-result pc-result-won" aria-label="Gewonnen" title="Gewonnen">16:10</span>', $cell);
+        $this->assertSame([16, 10], $endres);
+    }
+
+    #[Test]
+    public function mapCellLabelsDrawAndLoss(): void
+    {
+        $endres = [0, 0];
+        $this->assertStringContainsString('pc-result-draw', pc_render_war_map_cell('a', null, '8:8', $endres));
+        $this->assertStringContainsString('pc-result-lost', pc_render_war_map_cell('b', null, ' 3 : 13 ', $endres));
+        $this->assertSame([11, 21], $endres);
+    }
+
+    #[Test]
+    public function mapCellWithoutValidResultShowsNoBadge(): void
+    {
+        $endres = [0, 0];
+        // B04: „16-14“ wurde früher als 16:0 gewertet
+        foreach (['16-14', 'W', '16:', ':5', '1000:1', ''] as $raw) {
+            $cell = pc_render_war_map_cell('de_inferno', null, $raw, $endres);
+            $this->assertStringNotContainsString('pc-result', $cell, $raw);
+        }
+        $this->assertSame([0, 0], $endres);
+    }
+
+    #[Test]
+    public function mapCellWithoutMapNameIgnoresResult(): void
+    {
+        $endres = [0, 0];
+        $cell = pc_render_war_map_cell('', null, '13:2', $endres);
+
+        $this->assertStringNotContainsString('pc-result', $cell);
+        $this->assertStringContainsString('—', $cell);
+        $this->assertSame([0, 0], $endres);
+    }
+
+    #[Test]
+    public function mapCellLinksScreenshotSafely(): void
+    {
+        $endres = [0, 0];
+        $cell = pc_render_war_map_cell('<b>Map</b>', '7_map1.jpg', '', $endres);
+        $this->assertStringContainsString('href="showpic.php?path=images/wars/7_map1.jpg"', $cell);
+        $this->assertStringContainsString('&lt;b&gt;Map&lt;/b&gt;', $cell);
+
+        $cell = pc_render_war_map_cell('', '7_map"2.jpg', '', $endres);
+        $this->assertStringContainsString('images/wars/7_map%222.jpg', $cell);
+        $this->assertStringContainsString('>Screenshot</a>', $cell);
+    }
+
+    // =========================================================================
+    // Fehlerseiten, Größenangaben, Adressprüfung
+    // =========================================================================
+
+    #[Test]
+    public function errorPageThrowsOnCli(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Datenbank nicht erreichbar: Bitte später erneut versuchen.');
+
+        pc_error_page(503, 'Datenbank nicht erreichbar', 'Bitte später erneut versuchen.');
+    }
+
+    #[Test]
+    public function iniBytesAndFormat(): void
+    {
+        $this->assertSame((int) ini_parse_quantity((string) ini_get('post_max_size')), pc_ini_bytes('post_max_size'));
+        $this->assertSame('50 MB', pc_format_bytes(50 * 1024 * 1024));
+        $this->assertSame('1,5 MB', pc_format_bytes(1572864));
+        $this->assertSame('2 KB', pc_format_bytes(2048));
+        $this->assertSame('100 Byte', pc_format_bytes(100));
+    }
+
+    #[Test]
+    public function postTooLargeDetectsDiscardedPost(): void
+    {
+        $server = $_SERVER;
+        $post = $_POST;
+        $files = $_FILES;
+        try {
+            $_SERVER['REQUEST_METHOD'] = 'POST';
+            $_POST = [];
+            $_FILES = [];
+            $_SERVER['CONTENT_LENGTH'] = (string) (pc_ini_bytes('post_max_size') + 1);
+            $this->assertSame(pc_ini_bytes('post_max_size') > 0, pc_post_too_large());
+
+            $_SERVER['CONTENT_LENGTH'] = '10';
+            $this->assertFalse(pc_post_too_large());
+
+            $_SERVER['CONTENT_LENGTH'] = (string) (pc_ini_bytes('post_max_size') + 1);
+            $_POST = ['csrf_token' => 'x'];
+            $this->assertFalse(pc_post_too_large());
+
+            $_SERVER['REQUEST_METHOD'] = 'GET';
+            $_POST = [];
+            $this->assertFalse(pc_post_too_large());
+        } finally {
+            $_SERVER = $server;
+            $_POST = $post;
+            $_FILES = $files;
+        }
+    }
+
+    #[Test]
+    public function validUrlRejectsHtmlBreakingCharacters(): void
+    {
+        $this->assertTrue(pc_valid_url('https://example.org/pfad?a=1&b=2'));
+        $this->assertTrue(pc_valid_url(' http://example.org '));
+        foreach ([
+            'https://example.org/"onmouseover="alert(1)', 'https://example.org/<x>', 'https://example.org/`x`',
+            'https://example.org/a\\b', "https://example.org/\tx", 'javascript:alert(1)', 'ftp://example.org',
+            'data:text/html,x', '//example.org', '',
+        ] as $url) {
+            $this->assertFalse(pc_valid_url($url), $url);
+        }
+    }
+
+    #[Test]
+    public function eSubstitutesInvalidUtf8(): void
+    {
+        $this->assertSame("a\u{FFFD}b", e("a\xC3b"));
+    }
+
+    #[Test]
+    public function sameHostRefererOnlyForOwnHost(): void
+    {
+        $server = $_SERVER;
+        try {
+            $_SERVER['HTTP_HOST'] = 'clan.example:8761';
+            $_SERVER['HTTP_REFERER'] = 'http://clan.example:8761/admin/editwar.php?warid=3';
+            $this->assertSame('/admin/editwar.php?warid=3', pc_same_host_referer());
+            $_SERVER['HTTP_REFERER'] = 'https://evil.example/admin/editwar.php';
+            $this->assertSame('', pc_same_host_referer());
+            unset($_SERVER['HTTP_REFERER']);
+            $this->assertSame('', pc_same_host_referer());
+        } finally {
+            $_SERVER = $server;
+        }
+    }
 }

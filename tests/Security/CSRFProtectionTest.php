@@ -109,6 +109,40 @@ class CSRFProtectionTest extends TestCase
         $this->assertCount(10, $uniqueTokens, 'All generated tokens should be unique');
     }
 
+    public function testCsrfCheckKeepsTokenForWholeSession(): void
+    {
+        // M14: Das Token wird nach einem gültigen POST nicht mehr erneuert,
+        // ein zweiter Tab mit demselben Token funktioniert weiterhin.
+        $token = csrf_token();
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST['csrf_token'] = $token;
+
+        csrf_check();
+        csrf_check();
+
+        $this->assertSame($token, csrf_token());
+    }
+
+    public function testCsrfCheckRejectsWrongToken(): void
+    {
+        csrf_token();
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST['csrf_token'] = 'falsch';
+
+        $this->expectException(\RuntimeException::class);
+        csrf_check();
+    }
+
+    public function testCsrfCheckIgnoresGetRequests(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_POST = [];
+
+        csrf_check();
+
+        $this->assertTrue(true);
+    }
+
     public function testCsrfFieldEscapesHtmlSpecialChars(): void
     {
         $field = csrf_field();

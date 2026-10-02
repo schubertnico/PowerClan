@@ -59,10 +59,22 @@ class TestDatabase
         // Clear test data
         self::clearAll();
 
-        // Insert default config
-        $conn->query("INSERT INTO pc_config (id, clanname, clantag, url, serverpath, header, footer, tablebg1, tablebg2, tablebg3, clrwon, clrdraw, clrlost, newslimit, warlimit)
-                      VALUES (1, 'TestClan', 'TC', 'http://localhost', '/var/www/html', '', '', '#000000', '#111111', '#222222', '#00FF00', '#FFFF00', '#FF0000', 10, 10)
-                      ON DUPLICATE KEY UPDATE clanname = 'TestClan'");
+        // Bekannte Ausgangskonfiguration (Spalten aus dem 2.4-Schema)
+        $conn->query("INSERT INTO pc_config (id, clanname, clantag, url, header, footer, newslimit, warlimit)
+                      VALUES (1, 'TestClan', 'TC', 'http://localhost', '', '', 10, 10)
+                      ON DUPLICATE KEY UPDATE id = id");
+        self::resetConfig();
+    }
+
+    /**
+     * Setzt pc_config auf den bekannten Testzustand zurück.
+     */
+    public static function resetConfig(): void
+    {
+        self::getConnection()->query(
+            "UPDATE pc_config SET clanname = 'TestClan', clantag = 'TC', url = 'http://localhost', header = '', footer = '', "
+            . "newslimit = 10, warlimit = 10, leagues = 'Freundschaftsspiel\\nTraining\\nLiga\\nTurnier', mail_from = '' WHERE id = 1"
+        );
     }
 
     /**
@@ -71,9 +83,13 @@ class TestDatabase
     public static function clearAll(): void
     {
         $conn = self::getConnection();
-        $conn->query('DELETE FROM pc_news');
-        $conn->query('DELETE FROM pc_wars');
-        $conn->query('DELETE FROM pc_members WHERE id > 1');
+        foreach (['DELETE FROM pc_news', 'DELETE FROM pc_wars', 'DELETE FROM pc_members WHERE id > 1', 'DELETE FROM pc_login_attempts'] as $query) {
+            try {
+                $conn->query($query);
+            } catch (\mysqli_sql_exception) {
+                // Tabelle fehlt (etwa während eines Tests mit altem Schema) – nichts zu leeren
+            }
+        }
     }
 
     /**
@@ -105,13 +121,16 @@ class TestDatabase
             'wars_edit' => 'NO',
             'wars_del' => 'NO',
             'superadmin' => 'NO',
+            'discord' => '',
+            'show_email' => 'NO',
+            'pw_changed' => 0,
         ];
 
         $data = array_merge($defaults, $data);
 
-        $stmt = $conn->prepare('INSERT INTO pc_members (nick, email, password, work, realname, icq, homepage, age, hardware, info, pic, member_add, member_edit, member_del, news_add, news_edit, news_del, wars_add, wars_edit, wars_del, superadmin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = $conn->prepare('INSERT INTO pc_members (nick, email, password, work, realname, icq, homepage, age, hardware, info, pic, member_add, member_edit, member_del, news_add, news_edit, news_del, wars_add, wars_edit, wars_del, superadmin, discord, show_email, pw_changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $stmt->bind_param(
-            'sssssisisssssssssssss',
+            'sssssisisssssssssssssssi',
             $data['nick'],
             $data['email'],
             $data['password'],
@@ -132,7 +151,10 @@ class TestDatabase
             $data['wars_add'],
             $data['wars_edit'],
             $data['wars_del'],
-            $data['superadmin']
+            $data['superadmin'],
+            $data['discord'],
+            $data['show_email'],
+            $data['pw_changed']
         );
         $stmt->execute();
         $id = (int) $conn->insert_id;

@@ -12,13 +12,74 @@ declare(strict_types=1);
  */
 
 /** @var mysqli $conn */
-/** @var string $admin_tbl1 */
-/** @var string $admin_tbl2 */
-/** @var string $admin_tbl3 */
 /** @var array<string, mixed> $settings */
 /** @var array<string, mixed> $pcadmin */
 
 include __DIR__ . '/header.inc.php';
+
+if (!function_exists('pc_config_suggest_url')) {
+    /**
+     * Schlägt die Adresse der Clanseite aus der aufgerufenen Adresse vor:
+     * Schema, Host und der Ordner oberhalb von admin/.
+     */
+    function pc_config_suggest_url(): string
+    {
+        $host = preg_replace('/[^A-Za-z0-9.\-:\[\]]/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')) ?? '';
+        if ($host === '') {
+            return '';
+        }
+        $https = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        $dir = str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? $_SERVER['PHP_SELF'] ?? '/admin/editconfig.php')));
+        $dir = preg_replace('~/admin$~', '', rtrim($dir, '/')) ?? '';
+
+        return ($https ? 'https' : 'http') . '://' . $host . $dir . '/';
+    }
+
+    /**
+     * Prüft eine Header- oder Footer-Datei: nur ein Dateiname im
+     * PowerClan-Ordner, Endung .pc/.html/.htm, die Datei muss existieren.
+     *
+     * @return string|null Fehlermeldung oder null
+     */
+    function pc_config_layout_problem(string $label, string $name): ?string
+    {
+        if ($name === '') {
+            return 'Bitte gib eine ' . $label . ' an.';
+        }
+        if ($name !== basename($name) || str_contains($name, '\\')) {
+            return 'Die ' . $label . ' muss direkt im PowerClan-Ordner liegen – bitte nur den Dateinamen angeben, ohne Ordner.';
+        }
+        if (!preg_match('/\.(pc|html?)$/i', $name)) {
+            return 'Die ' . $label . ' muss auf .pc, .html oder .htm enden – PHP-Seiten wie index.php sind nicht erlaubt.';
+        }
+        if (!is_file(dirname(__DIR__) . '/' . $name)) {
+            return 'Die ' . $label . ' „' . $name . '“ gibt es im PowerClan-Ordner nicht.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Zerlegt das Ligen-Textfeld: eine Liga je Zeile, ohne Leerzeilen und Doppelte.
+     *
+     * @return list<string>
+     */
+    function pc_config_parse_leagues(string $raw): array
+    {
+        $list = [];
+        foreach (preg_split('/\R/u', $raw) ?: [] as $line) {
+            $line = trim($line);
+            if ($line !== '' && !in_array($line, $list, true)) {
+                $list[] = $line;
+            }
+        }
+
+        return $list;
+    }
+}
+
+$canEditConfig = ($pcadmin['superadmin'] ?? '') === 'YES';
 ?>
 <!--MAINPAGE-->
 
@@ -26,216 +87,233 @@ include __DIR__ . '/header.inc.php';
 // CSRF protection
 csrf_check();
 
-if (($pcadmin['superadmin'] ?? '') === 'YES') {
+if ($canEditConfig) {
     $stmt = db_prepare($conn, 'SELECT * FROM pc_config WHERE id = 1');
     $stmt->execute();
     $result = $stmt->get_result();
     if ($result === false) {
         throw new RuntimeException('Failed to get result');
     }
-    $num = mysqli_num_rows($result);
+    $row = $result->num_rows === 1 ? $result->fetch_assoc() : null;
+    $stmt->close();
 
-    if ($num === 1) {
-        $row = mysqli_fetch_array($result, MYSQLI_ASSOC);
-        $stmt->close();
+    if (is_array($row)) {
+        $values = [
+            'clanname' => (string) ($row['clanname'] ?? ''),
+            'clantag' => (string) ($row['clantag'] ?? ''),
+            'url' => (string) ($row['url'] ?? ''),
+            'mail_from' => (string) ($row['mail_from'] ?? ''),
+            'leagues' => implode("\n", pc_config_parse_leagues((string) ($row['leagues'] ?? ''))),
+            'newslimit' => (string) ($row['newslimit'] ?? '10'),
+            'warlimit' => (string) ($row['warlimit'] ?? '10'),
+            // Leer bedeutet schon heute „Vorgabe“ – im Formular steht sie ausdrücklich
+            'header' => trim((string) ($row['header'] ?? '')) ?: 'header.pc',
+            'footer' => trim((string) ($row['footer'] ?? '')) ?: 'footer.pc',
+        ];
+        if ($values['leagues'] === '') {
+            $values['leagues'] = implode("\n", pc_leagues());
+        }
+        $urlSuggested = false;
+        if (trim($values['url']) === '') {
+            $values['url'] = pc_config_suggest_url();
+            $urlSuggested = $values['url'] !== '';
+        }
 
-        $editconfig = $_GET['editconfig'] ?? '';
+        $errors = [];
+        $saved = false;
 
-        if ($editconfig === 'YES' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-            // Get and validate all fields
-            $clanname = trim($_POST['clanname'] ?? '');
-            $clantag = trim($_POST['clantag'] ?? '');
-            $url = trim($_POST['url'] ?? '');
-            $serverpath = trim($_POST['serverpath'] ?? '');
-            $header = trim($_POST['header'] ?? '');
-            $footer = trim($_POST['footer'] ?? '');
-            $tablebg1 = trim($_POST['tablebg1'] ?? '');
-            $tablebg2 = trim($_POST['tablebg2'] ?? '');
-            $tablebg3 = trim($_POST['tablebg3'] ?? '');
-            $clrwon = trim($_POST['clrwon'] ?? '');
-            $clrdraw = trim($_POST['clrdraw'] ?? '');
-            $clrlost = trim($_POST['clrlost'] ?? '');
-            $newslimit = trim($_POST['newslimit'] ?? '');
-            $warlimit = trim($_POST['warlimit'] ?? '');
+        if (($_GET['editconfig'] ?? '') === 'YES' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            foreach (array_keys($values) as $field) {
+                $posted = $_POST[$field] ?? '';
+                $values[$field] = is_string($posted) ? trim($posted) : '';
+            }
+            $urlSuggested = false;
+            $leagueList = pc_config_parse_leagues($values['leagues']);
+            $values['leagues'] = implode("\n", $leagueList);
 
-            // Validate required fields
-            if (
-                empty($clanname) || empty($clantag) || empty($url) || empty($serverpath) ||
-                empty($header) || empty($footer) || empty($tablebg1) || empty($tablebg2) ||
-                empty($tablebg3) || empty($clrwon) || empty($clrdraw) || empty($clrlost) ||
-                empty($newslimit) || empty($warlimit)
-            ) {
-                echo '<div class="alert alert-danger" role="alert">'
-                    . 'Bitte fülle alle Felder aus! '
-                    . '<a class="alert-link" href="javascript:history.back()">Zurück</a></div>';
+            if ($values['clanname'] === '') {
+                $errors[] = 'Bitte gib den Clannamen an.';
+            } elseif (mb_strlen($values['clanname']) > 150) {
+                $errors[] = 'Der Clanname darf höchstens 150 Zeichen lang sein.';
+            }
+            if ($values['clantag'] === '') {
+                $errors[] = 'Bitte gib den Clantag an.';
+            } elseif (mb_strlen($values['clantag']) > 10) {
+                $errors[] = 'Der Clantag darf höchstens 10 Zeichen lang sein.';
+            }
+            if ($values['url'] === '' || !pc_valid_url($values['url'])) {
+                $errors[] = 'Bitte gib die Adresse der Clanseite vollständig an, zum Beispiel https://www.mein-clan.de/.';
+            } elseif (mb_strlen($values['url']) > 250) {
+                $errors[] = 'Die Adresse der Clanseite darf höchstens 250 Zeichen lang sein.';
+            }
+            if ($values['mail_from'] !== '' && (!validate_email($values['mail_from']) || mb_strlen($values['mail_from']) > 200)) {
+                $errors[] = 'Die Absender-Adresse ist keine gültige E-Mail-Adresse.';
+            }
+            if ($leagueList === []) {
+                $errors[] = 'Bitte gib mindestens eine Liga an (eine je Zeile).';
+            } elseif (mb_strlen($values['leagues']) > 1000) {
+                $errors[] = 'Die Ligen dürfen zusammen höchstens 1000 Zeichen lang sein.';
             } else {
-                // Use prepared statement to prevent SQL injection
-                $updateStmt = db_prepare($conn, 'UPDATE pc_config SET
-                    clanname = ?, clantag = ?, url = ?, serverpath = ?,
-                    header = ?, footer = ?, tablebg1 = ?, tablebg2 = ?,
-                    tablebg3 = ?, clrwon = ?, clrdraw = ?, clrlost = ?,
-                    newslimit = ?, warlimit = ?
-                    WHERE id = 1');
+                foreach ($leagueList as $league) {
+                    if (mb_strlen($league) > 150) {
+                        $errors[] = 'Eine Liga darf höchstens 150 Zeichen lang sein.';
+                        break;
+                    }
+                }
+            }
+            foreach (['newslimit' => 'News auf der Startseite', 'warlimit' => 'Clanwars auf der Startseite'] as $field => $label) {
+                if (!preg_match('/^\d{1,2}$/', $values[$field]) || (int) $values[$field] < 1) {
+                    $errors[] = '„' . $label . '“ muss eine ganze Zahl zwischen 1 und 99 sein.';
+                }
+            }
+            foreach (['header' => 'Header-Datei', 'footer' => 'Footer-Datei'] as $field => $label) {
+                $problem = pc_config_layout_problem($label, $values[$field]);
+                if ($problem !== null) {
+                    $errors[] = $problem;
+                }
+            }
 
+            if ($errors === []) {
+                $newslimit = (int) $values['newslimit'];
+                $warlimit = (int) $values['warlimit'];
+                $updateStmt = db_prepare($conn, 'UPDATE pc_config SET
+                    clanname = ?, clantag = ?, url = ?, mail_from = ?, leagues = ?,
+                    newslimit = ?, warlimit = ?, header = ?, footer = ?
+                    WHERE id = 1');
                 $updateStmt->bind_param(
-                    'ssssssssssssss',
-                    $clanname,
-                    $clantag,
-                    $url,
-                    $serverpath,
-                    $header,
-                    $footer,
-                    $tablebg1,
-                    $tablebg2,
-                    $tablebg3,
-                    $clrwon,
-                    $clrdraw,
-                    $clrlost,
+                    'sssssiiss',
+                    $values['clanname'],
+                    $values['clantag'],
+                    $values['url'],
+                    $values['mail_from'],
+                    $values['leagues'],
                     $newslimit,
-                    $warlimit
+                    $warlimit,
+                    $values['header'],
+                    $values['footer']
                 );
                 $updateStmt->execute();
                 $updateStmt->close();
+                $saved = true;
 
-                $phpSelf = e($_SERVER['PHP_SELF']);
-                echo '<div class="alert alert-success" role="alert">'
-                    . 'Die Konfiguration wurde erfolgreich geändert. '
-                    . '<a class="alert-link" href="' . $phpSelf . '">Erneut öffnen</a></div>';
+                foreach (['clanname', 'clantag', 'url', 'mail_from', 'leagues', 'header', 'footer'] as $field) {
+                    $settings[$field] = $values[$field];
+                }
+                $settings['newslimit'] = $newslimit;
+                $settings['warlimit'] = $warlimit;
             }
-        } else {
-            // Display form
-            $phpSelf = e($_SERVER['PHP_SELF']);
-            $clanname = e($row['clanname'] ?? '');
-            $clantag = e($row['clantag'] ?? '');
-            $urlVal = e($row['url'] ?? '');
-            $serverpath = e($row['serverpath'] ?? '');
-            $headerVal = e($row['header'] ?? '');
-            $footerVal = e($row['footer'] ?? '');
-            $tablebg1 = e($row['tablebg1'] ?? '');
-            $tablebg2 = e($row['tablebg2'] ?? '');
-            $tablebg3 = e($row['tablebg3'] ?? '');
-            $clrwon = e($row['clrwon'] ?? '');
-            $clrdraw = e($row['clrdraw'] ?? '');
-            $clrlost = e($row['clrlost'] ?? '');
-            $newslimit = e($row['newslimit'] ?? '');
-            $warlimit = e($row['warlimit'] ?? '');
-            ?>
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-body-secondary">
-                    <h1 class="h4 mb-0">Konfiguration editieren</h1>
-                </div>
-                <div class="card-body">
-                    <form action="<?php echo $phpSelf; ?>?editconfig=YES" method="post" novalidate>
-                        <?php echo csrf_field(); ?>
-                        <div class="row mb-3">
-                            <label for="clanname" class="col-sm-3 col-form-label">Clanname <span class="text-danger" aria-hidden="true">*</span></label>
-                            <div class="col-sm-9">
-                                <input id="clanname" name="clanname" type="text" class="form-control" maxlength="150" value="<?php echo $clanname; ?>" required>
-                            </div>
-                        </div>
-                        <div class="row mb-3">
-                            <label for="clantag" class="col-sm-3 col-form-label">Clantag <span class="text-danger" aria-hidden="true">*</span></label>
-                            <div class="col-sm-9">
-                                <input id="clantag" name="clantag" type="text" class="form-control" maxlength="10" value="<?php echo $clantag; ?>" required>
-                            </div>
-                        </div>
-                        <div class="row mb-3">
-                            <label for="url" class="col-sm-3 col-form-label">Clanpage-URL <span class="text-danger" aria-hidden="true">*</span></label>
-                            <div class="col-sm-9">
-                                <input id="url" name="url" type="url" class="form-control" maxlength="250" value="<?php echo $urlVal; ?>" required aria-describedby="urlHelp">
-                                <div id="urlHelp" class="form-text">Vollständige URL zum PowerClan-Verzeichnis.</div>
-                            </div>
-                        </div>
-                        <div class="row mb-3">
-                            <label for="serverpath" class="col-sm-3 col-form-label">Serverpfad <span class="text-danger" aria-hidden="true">*</span></label>
-                            <div class="col-sm-9">
-                                <input id="serverpath" name="serverpath" type="text" class="form-control" maxlength="250" value="<?php echo $serverpath; ?>" required aria-describedby="serverpathHelp">
-                                <div id="serverpathHelp" class="form-text">Aktuell: <code><?php echo $serverpath; ?></code></div>
-                            </div>
-                        </div>
-                        <div class="row mb-3">
-                            <label for="header" class="col-sm-3 col-form-label">Header-Datei <span class="text-danger" aria-hidden="true">*</span></label>
-                            <div class="col-sm-9">
-                                <input id="header" name="header" type="text" class="form-control" maxlength="250" value="<?php echo $headerVal; ?>" required>
-                                <div class="form-text">Datei mit dem Quellcode für den externen Header (z. B. <code>header.pc</code>).</div>
-                            </div>
-                        </div>
-                        <div class="row mb-3">
-                            <label for="footer" class="col-sm-3 col-form-label">Footer-Datei <span class="text-danger" aria-hidden="true">*</span></label>
-                            <div class="col-sm-9">
-                                <input id="footer" name="footer" type="text" class="form-control" maxlength="250" value="<?php echo $footerVal; ?>" required>
-                            </div>
-                        </div>
-                        <fieldset class="row mb-3">
-                            <legend class="col-sm-3 col-form-label pt-0">Tabellenhintergrund</legend>
-                            <div class="col-sm-9">
-                                <?php foreach ([
-                                    ['tablebg1', $tablebg1, 'Hauptfarbe'],
-                                    ['tablebg2', $tablebg2, 'Sekundärfarbe 1'],
-                                    ['tablebg3', $tablebg3, 'Sekundärfarbe 2'],
-                                ] as [$fieldName, $fieldValue, $fieldLabel]): ?>
-                                    <div class="row g-2 align-items-center mb-2">
-                                        <label class="col-form-label col-4 col-md-3" for="cfg_<?php echo $fieldName; ?>"><?php echo e($fieldLabel); ?></label>
-                                        <div class="col-5 col-md-4">
-                                            <input id="cfg_<?php echo $fieldName; ?>" name="<?php echo $fieldName; ?>" type="text" class="form-control" maxlength="7" value="<?php echo $fieldValue; ?>" required>
-                                        </div>
-                                        <div class="col-3 col-md-3">
-                                            <span class="d-inline-block w-100 rounded border" style="height: 1.8rem; background-color: <?php echo $fieldValue; ?>;" aria-label="Vorschau <?php echo e($fieldLabel); ?>" title="Vorschau"></span>
-                                        </div>
-                                    </div>
-                                <?php endforeach; ?>
-                                <div class="form-text">Drei Hex-Farben für den klassischen Tabellenhintergrund (z. B. <code>#A0A0A0</code>).</div>
-                            </div>
-                        </fieldset>
-                        <fieldset class="row mb-3">
-                            <legend class="col-sm-3 col-form-label pt-0">Warstatusfarben</legend>
-                            <div class="col-sm-9">
-                                <?php foreach ([
-                                    ['clrwon', $clrwon, 'Gewonnen'],
-                                    ['clrdraw', $clrdraw, 'Unentschieden'],
-                                    ['clrlost', $clrlost, 'Verloren'],
-                                ] as [$fieldName, $fieldValue, $fieldLabel]): ?>
-                                    <div class="row g-2 align-items-center mb-2">
-                                        <label class="col-form-label col-4 col-md-3" for="cfg_<?php echo $fieldName; ?>"><?php echo e($fieldLabel); ?></label>
-                                        <div class="col-5 col-md-4">
-                                            <input id="cfg_<?php echo $fieldName; ?>" name="<?php echo $fieldName; ?>" type="text" class="form-control" maxlength="7" value="<?php echo $fieldValue; ?>" required>
-                                        </div>
-                                        <div class="col-3 col-md-3">
-                                            <span class="d-inline-block w-100 rounded border" style="height: 1.8rem; background-color: <?php echo $fieldValue; ?>;" aria-label="Vorschau <?php echo e($fieldLabel); ?>" title="Vorschau"></span>
-                                        </div>
-                                    </div>
-                                <?php endforeach; ?>
-                            </div>
-                        </fieldset>
-                        <div class="row mb-3">
-                            <label for="newslimit" class="col-sm-3 col-form-label">Newslimit <span class="text-danger" aria-hidden="true">*</span></label>
-                            <div class="col-sm-9">
-                                <input id="newslimit" name="newslimit" type="number" min="1" max="99" class="form-control" value="<?php echo $newslimit; ?>" required>
-                                <div class="form-text">Anzeigelimit für News auf der externen Seite.</div>
-                            </div>
-                        </div>
-                        <div class="row mb-4">
-                            <label for="warlimit" class="col-sm-3 col-form-label">Warlimit <span class="text-danger" aria-hidden="true">*</span></label>
-                            <div class="col-sm-9">
-                                <input id="warlimit" name="warlimit" type="number" min="1" max="99" class="form-control" value="<?php echo $warlimit; ?>" required>
-                                <div class="form-text">Anzeigelimit für Wars auf der externen Seite.</div>
-                            </div>
-                        </div>
-                        <div class="d-flex flex-wrap gap-2">
-                            <button type="submit" class="btn btn-primary">Konfiguration editieren</button>
-                            <button type="reset" class="btn btn-outline-secondary">Daten zurücksetzen</button>
-                        </div>
-                        <p class="form-text mt-3 mb-0">
-                            Hinweis: Das PowerClan-Verzeichnis ist das Verzeichnis, in dem die externe <code>index.php</code> liegt.
-                        </p>
-                    </form>
-                </div>
-            </div>
-            <?php
         }
+
+        $phpSelf = e($_SERVER['PHP_SELF']);
+        $leagueRows = max(4, min(10, count(pc_config_parse_leagues($values['leagues'])) + 1));
+        ?>
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-body-secondary">
+                <h1 class="h4 mb-0">Konfiguration</h1>
+            </div>
+            <div class="card-body">
+                <?php if ($saved): ?>
+                    <div class="alert alert-success" role="alert">Die Konfiguration wurde gespeichert.</div>
+                <?php elseif ($errors !== []): ?>
+                    <div class="alert alert-danger" role="alert">
+                        <p class="fw-semibold mb-1">Die Konfiguration wurde nicht gespeichert:</p>
+                        <ul class="mb-0">
+                            <?php foreach ($errors as $error): ?>
+                                <li><?php echo e($error); ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                <?php endif; ?>
+                <form action="<?php echo $phpSelf; ?>?editconfig=YES" method="post" novalidate>
+                    <?php echo csrf_field(); ?>
+                    <h2 class="h6 text-uppercase text-body-secondary mb-3">Clan</h2>
+                    <div class="row mb-3">
+                        <label for="clanname" class="col-sm-3 col-form-label">Clanname <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="clanname" name="clanname" type="text" class="form-control" maxlength="150" value="<?php echo e($values['clanname']); ?>" required>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label for="clantag" class="col-sm-3 col-form-label">Clantag <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="clantag" name="clantag" type="text" class="form-control" maxlength="10" value="<?php echo e($values['clantag']); ?>" required aria-describedby="clantagHelp">
+                            <div id="clantagHelp" class="form-text">Kürzel des Clans, höchstens 10 Zeichen (zum Beispiel <code>DS</code>).</div>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label for="url" class="col-sm-3 col-form-label">Adresse der Clanseite <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="url" name="url" type="url" class="form-control" maxlength="250" value="<?php echo e($values['url']); ?>" required aria-describedby="urlHelp">
+                            <div id="urlHelp" class="form-text">
+                                <?php if ($urlSuggested): ?>
+                                    <strong>Vorschlag aus der aktuellen Adresse – bitte prüfen und speichern.</strong>
+                                <?php endif; ?>
+                                Vollständige Adresse des Ordners, in dem PowerClan liegt. Daraus entsteht der Link zum Adminbereich in den Mails an neue Mitglieder.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row mb-4">
+                        <label for="mail_from" class="col-sm-3 col-form-label">Absender-Adresse</label>
+                        <div class="col-sm-9">
+                            <input id="mail_from" name="mail_from" type="email" class="form-control" maxlength="200" value="<?php echo e($values['mail_from']); ?>" placeholder="clan@mein-clan.de" aria-describedby="mailFromHelp">
+                            <div id="mailFromHelp" class="form-text">
+                                Von dieser Adresse verschickt PowerClan Mails, etwa Zugangsdaten für neue Mitglieder. Nimm eine Adresse Deiner eigenen Domain, sonst landen Mails im Spam.
+                                Bleibt das Feld leer, wird <code>noreply@</code> mit dem Namen Deines Servers verwendet.
+                            </div>
+                        </div>
+                    </div>
+
+                    <h2 class="h6 text-uppercase text-body-secondary mb-3">Clanwars und Startseite</h2>
+                    <div class="row mb-3">
+                        <label for="leagues" class="col-sm-3 col-form-label">Ligen <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <textarea id="leagues" name="leagues" class="form-control" rows="<?php echo $leagueRows; ?>" maxlength="1000" required aria-describedby="leaguesHelp"><?php echo e($values['leagues']); ?></textarea>
+                            <div id="leaguesHelp" class="form-text">Eine Liga je Zeile. Diese Auswahl erscheint beim Anlegen und Bearbeiten eines Clanwars.</div>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label for="newslimit" class="col-sm-3 col-form-label">News auf der Startseite <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="newslimit" name="newslimit" type="number" min="1" max="99" step="1" class="form-control" value="<?php echo e($values['newslimit']); ?>" required aria-describedby="newslimitHelp">
+                            <div id="newslimitHelp" class="form-text">So viele News zeigt die Startseite (1 bis 99).</div>
+                        </div>
+                    </div>
+                    <div class="row mb-4">
+                        <label for="warlimit" class="col-sm-3 col-form-label">Clanwars auf der Startseite <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="warlimit" name="warlimit" type="number" min="1" max="99" step="1" class="form-control" value="<?php echo e($values['warlimit']); ?>" required aria-describedby="warlimitHelp">
+                            <div id="warlimitHelp" class="form-text">So viele Einträge zeigen die Karten „Nächste Clanwars“ und „Neueste Clanwars“ (1 bis 99).</div>
+                        </div>
+                    </div>
+
+                    <h2 class="h6 text-uppercase text-body-secondary mb-3">Aussehen</h2>
+                    <div class="row mb-3">
+                        <label for="header" class="col-sm-3 col-form-label">Header-Datei <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="header" name="header" type="text" class="form-control" maxlength="200" value="<?php echo e($values['header']); ?>" required aria-describedby="headerHelp">
+                            <div id="headerHelp" class="form-text">Oberer Seitenteil mit Navigation. Vorgabe: <code>header.pc</code>.</div>
+                        </div>
+                    </div>
+                    <div class="row mb-4">
+                        <label for="footer" class="col-sm-3 col-form-label">Footer-Datei <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="col-sm-9">
+                            <input id="footer" name="footer" type="text" class="form-control" maxlength="200" value="<?php echo e($values['footer']); ?>" required aria-describedby="footerHelp">
+                            <div id="footerHelp" class="form-text">
+                                Unterer Seitenteil. Vorgabe: <code>footer.pc</code>. Eigene Dateien legst Du in den PowerClan-Ordner;
+                                erlaubt sind die Endungen <code>.pc</code>, <code>.html</code> und <code>.htm</code>.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button id="pcConfigSubmit" type="submit" class="btn btn-primary">Konfiguration speichern</button>
+                        <a class="btn btn-outline-secondary" href="<?php echo $phpSelf; ?>">Änderungen verwerfen</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <?php
     } else {
-        $stmt->close();
-        echo '<div class="alert alert-danger" role="alert">Fehler beim Laden der Konfiguration.</div>';
+        echo '<div class="alert alert-danger" role="alert">Die Konfiguration konnte nicht geladen werden.</div>';
     }
 } else {
     echo '<div class="alert alert-warning" role="alert">Du hast keinen Zugang zu dieser Funktion!</div>';

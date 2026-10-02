@@ -26,16 +26,17 @@ switch ($pcpage) {
     default:
         getwarstats();
 
-        $result = db_query($conn, 'SELECT * FROM pc_wars ORDER BY time DESC');
+        $result = db_query($conn, 'SELECT * FROM pc_wars ORDER BY time DESC, id DESC');
         $num = mysqli_num_rows($result);
+        $totalClasses = ['won' => 'pc-result pc-result-won', 'draw' => 'pc-result pc-result-draw', 'lost' => 'pc-result pc-result-lost'];
         ?>
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-body-secondary fw-semibold">
-                Warübersicht
+                <h1 class="h5 mb-0">Clanwars</h1>
             </div>
             <?php if ($num === 0): ?>
                 <div class="card-body">
-                    <div class="alert alert-info mb-0" role="alert">Keine Wars vorhanden.</div>
+                    <div class="alert alert-info mb-0" role="alert">Keine Clanwars vorhanden.</div>
                 </div>
             <?php else: ?>
                 <div class="table-responsive">
@@ -62,55 +63,50 @@ switch ($pcpage) {
                     $date = date('d.m.Y', (int) $row['time']);
                     $time = date('H:i', (int) $row['time']);
                     $enemyTag = e($row['enemy_tag'] ?? '');
-                    $homepage = $row['homepage'] ?? '';
+                    $homepage = trim((string) ($row['homepage'] ?? ''));
+                    // Altdaten wie „www.gegner.de“ ohne Schema bekommen https://
+                    if ($homepage !== '' && !str_contains($homepage, ':') && pc_valid_url('https://' . $homepage)) {
+                        $homepage = 'https://' . $homepage;
+                    }
                     $league = e($row['league'] ?? '');
 
                     $map1Cell = pc_render_war_map_cell($row['map1'] ?? '', $row['screen1'] ?? '', $row['res1'] ?? '', $endres);
                     $map2Cell = pc_render_war_map_cell($row['map2'] ?? '', $row['screen2'] ?? '', $row['res2'] ?? '', $endres);
                     $map3Cell = pc_render_war_map_cell($row['map3'] ?? '', $row['screen3'] ?? '', $row['res3'] ?? '', $endres);
 
-                    // Total result
-                    if ($endres[0] > $endres[1]) {
-                        $totalCls = 'pc-result pc-result-won';
-                        $totalLabel = 'Gewonnen';
-                    } elseif ($endres[0] === $endres[1]) {
-                        $totalCls = 'pc-result pc-result-draw';
-                        $totalLabel = 'Unentschieden';
-                    } else {
-                        $totalCls = 'pc-result pc-result-lost';
-                        $totalLabel = 'Verloren';
-                    }
+                    // Gesamtergebnis nach derselben Regel wie Statistik und Startseite
+                    $warResult = pc_war_result($row);
                     ?>
                             <tr id="war<?php echo $warId; ?>">
                                 <th scope="row" class="text-end"><?php echo $warnumber; ?></th>
                                 <td>
-                                    <?php if (!empty($homepage)): ?>
+                                    <?php if (pc_valid_url($homepage)): ?>
                                         <a class="link-secondary" href="<?php echo e($homepage); ?>" target="_blank" rel="noopener noreferrer"><?php echo $enemyTag; ?></a>
                                     <?php else: ?>
                                         <?php echo $enemyTag; ?>
                                     <?php endif; ?>
                                 </td>
                                 <td>
-                                    <span class="d-block"><?php echo $date; ?></span>
+                                    <span class="d-block text-nowrap"><?php echo $date; ?></span>
                                     <span class="text-body-secondary small"><?php echo $time; ?></span>
                                 </td>
-                                <td><span class="badge text-bg-secondary"><?php echo $league; ?></span></td>
+                                <td><?php echo $league !== '' ? '<span class="badge text-bg-secondary">' . $league . '</span>' : '<span class="text-body-secondary small">—</span>'; ?></td>
                                 <td><?php echo $map1Cell; ?></td>
                                 <td><?php echo $map2Cell; ?></td>
                                 <td><?php echo $map3Cell; ?></td>
-                                <td>
-                                    <?php if (!empty($row['res1']) || !empty($row['res2']) || !empty($row['res3'])): ?>
-                                        <span class="<?php echo $totalCls; ?>" aria-label="<?php echo $totalLabel; ?>" title="<?php echo $totalLabel; ?>">
-                                            <?php echo $endres[0] . ':' . $endres[1]; ?>
+                                <td class="text-nowrap" data-status="<?php echo $warResult['status']; ?>">
+                                    <?php if ($warResult['status'] !== 'open'): ?>
+                                        <span class="<?php echo $totalClasses[$warResult['status']]; ?>" title="<?php echo $warResult['label']; ?>">
+                                            <?php echo $warResult['own'] . ':' . $warResult['enemy']; ?>
                                         </span>
-                                        <span class="visually-hidden"><?php echo $totalLabel; ?></span>
+                                        <span class="visually-hidden"><?php echo $warResult['label']; ?></span>
                                     <?php else: ?>
-                                        <span class="badge text-bg-secondary">offen</span>
+                                        <span class="badge text-bg-secondary"><?php echo $warResult['label']; ?></span>
                                     <?php endif; ?>
                                 </td>
                                 <td>
                                     <?php if (!empty($row['report'])): ?>
-                                        <a class="btn btn-sm btn-outline-primary" href="wars.php?pcpage=showreport&amp;warid=<?php echo $warId; ?>">
+                                        <a class="btn btn-sm btn-outline-primary text-nowrap" href="wars.php?pcpage=showreport&amp;warid=<?php echo $warId; ?>">
                                             Bericht lesen
                                         </a>
                                     <?php else: ?>
@@ -133,7 +129,7 @@ switch ($pcpage) {
     case 'showreport':
         $warid = $_GET['warid'] ?? '';
         if (empty($warid)) {
-            default_error('wars.php', 'Du musst einen War auswählen!');
+            default_error('wars.php', 'Bitte wähle einen Clanwar aus.');
         } else {
             $stmt = db_prepare($conn, 'SELECT * FROM pc_wars WHERE id = ?');
             $warIdInt = (int) $warid;
@@ -148,14 +144,14 @@ switch ($pcpage) {
             if ($num === 1) {
                 $row = mysqli_fetch_array($result, MYSQLI_ASSOC);
                 if (!empty($row['report'])) {
-                    $report = news_replace($row['report']);
+                    $report = news_replace((string) $row['report']);
                     $clanname = e($settings['clanname'] ?? '');
                     $enemy = e($row['enemy'] ?? '');
                     ?>
                     <div class="card shadow-sm mb-4">
                         <div class="card-header bg-body-secondary d-flex flex-wrap justify-content-between align-items-center gap-2">
-                            <h1 class="h4 mb-0"><?php echo $clanname; ?> vs. <?php echo $enemy; ?></h1>
-                            <a class="btn btn-sm btn-outline-secondary" href="wars.php">&laquo; Zurück zur Warübersicht</a>
+                            <h1 class="h4 mb-0 text-break"><?php echo $clanname; ?> vs. <?php echo $enemy; ?></h1>
+                            <a id="pcBackToWars" class="btn btn-sm btn-outline-secondary" href="wars.php#war<?php echo (int) $row['id']; ?>">&laquo; Zurück zu den Clanwars</a>
                         </div>
                         <div class="card-body pc-news-body">
                             <?php echo $report; ?>
@@ -163,10 +159,10 @@ switch ($pcpage) {
                     </div>
                     <?php
                 } else {
-                    default_error('wars.php', 'Zum gewählten War wurde noch kein Bericht geschrieben!');
+                    default_error('wars.php', 'Zu diesem Clanwar gibt es noch keinen Bericht.');
                 }
             } else {
-                default_error('wars.php', 'Der gewählte War existiert nicht!');
+                default_error('wars.php', 'Diesen Clanwar gibt es nicht.');
             }
             $stmt->close();
         }

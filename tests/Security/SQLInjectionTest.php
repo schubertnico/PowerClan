@@ -11,11 +11,16 @@ use PHPUnit\Framework\TestCase;
  *
  * These tests verify that the codebase uses prepared statements
  * and doesn't have SQL injection vulnerabilities.
+ *
+ * Bis 2.3 lief die Suche ins Leere: Der Pfad __DIR__ . '/../../..' zeigte auf den
+ * Ordner ÜBER dem Projekt und enthielt in jedem Treffer „tests“, sodass alle
+ * Dateien übersprungen wurden. Jetzt wird genau der PowerClan-Ordner durchsucht
+ * und filesFound() stellt sicher, dass das so bleibt.
  */
 class SQLInjectionTest extends TestCase
 {
     /**
-     * @var array<string> Files that should use prepared statements
+     * @var array<string, string> Projektdateien (relativer Pfad => Inhalt)
      */
     private array $phpFiles = [];
 
@@ -23,68 +28,54 @@ class SQLInjectionTest extends TestCase
     {
         parent::setUp();
 
-        // Get all PHP files (excluding vendor and tests)
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator(__DIR__ . '/../../..', \RecursiveDirectoryIterator::SKIP_DOTS)
-        );
+        $root = (string) realpath(__DIR__ . '/../..');
+        // Verzeichnisse ohne Projektcode gar nicht erst betreten
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+            static fn (\SplFileInfo $current): bool => !$current->isDir()
+                || preg_match('~^(vendor|tests|coverage|coverage-report|logs|node_modules|\..+)$~', $current->getFilename()) !== 1
+        ));
 
         foreach ($iterator as $file) {
-            if ($file->isFile() && $file->getExtension() === 'php') {
-                $path = $file->getPathname();
-                // Skip vendor, tests, and config files
-                if (
-                    strpos($path, 'vendor') === false &&
-                    strpos($path, 'tests') === false &&
-                    strpos($path, 'phpstan') === false &&
-                    strpos($path, 'rector') === false
-                ) {
-                    $this->phpFiles[] = $path;
-                }
+            if (!$file instanceof \SplFileInfo || !$file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+            $relative = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+            // Skip vendor, tests, tool caches and tool configs
+            if (preg_match('~^(vendor|tests|coverage|coverage-report|logs|\.[^/]+)/~', $relative) === 1
+                || in_array($relative, ['phpstan-bootstrap.php', 'rector.php'], true)
+            ) {
+                continue;
+            }
+            $content = file_get_contents($file->getPathname());
+            if ($content !== false) {
+                $this->phpFiles[$relative] = $content;
             }
         }
     }
 
+    public function testFilesFound(): void
+    {
+        $this->assertArrayHasKey('functions.inc.php', $this->phpFiles);
+        $this->assertArrayHasKey('admin/header.inc.php', $this->phpFiles);
+        $this->assertArrayHasKey('admin/functions.inc.php', $this->phpFiles);
+        $this->assertGreaterThan(20, count($this->phpFiles));
+    }
+
     public function testNoDirectVariableInSqlQueries(): void
     {
+        // Variable direkt in einem SQL-String (auch mit prepare() wäre das eine Lücke)
         $dangerousPatterns = [
-            // Direct variable in WHERE clause
-            '/WHERE\s+\w+\s*=\s*[\'"]?\$\w+[\'"]?/i',
-            // Direct variable in INSERT VALUES
-            '/VALUES\s*\([^)]*\$\w+[^)]*\)/i',
-            // Direct variable in UPDATE SET
-            '/SET\s+\w+\s*=\s*[\'"]?\$\w+[\'"]?/i',
+            '/["\'][^"\']*\bWHERE\s+\w+\s*=\s*[\'"]?\$\w+/i',
+            '/["\'][^"\']*\bVALUES\s*\([^)"\']*\$\w+/i',
+            '/["\'][^"\']*\bSET\s+\w+\s*=\s*[\'"]?\$\w+/i',
         ];
 
         $violations = [];
-
-        foreach ($this->phpFiles as $file) {
-            $content = file_get_contents($file);
-            if ($content === false) {
-                continue;
-            }
-
-            // Skip files that don't contain SQL
-            if (stripos($content, 'SELECT') === false &&
-                stripos($content, 'INSERT') === false &&
-                stripos($content, 'UPDATE') === false &&
-                stripos($content, 'DELETE') === false) {
-                continue;
-            }
-
+        foreach ($this->phpFiles as $file => $content) {
             foreach ($dangerousPatterns as $pattern) {
-                if (preg_match($pattern, $content, $matches)) {
-                    // Check if it's inside a prepare() call (which is safe)
-                    $beforeMatch = substr($content, 0, strpos($content, $matches[0]));
-                    $lastPrepare = strrpos($beforeMatch, 'prepare(');
-                    $lastQuery = strrpos($beforeMatch, 'query(');
-
-                    // If the last SQL function before this match is query(), it's potentially dangerous
-                    if ($lastQuery !== false && ($lastPrepare === false || $lastQuery > $lastPrepare)) {
-                        $violations[] = [
-                            'file' => basename($file),
-                            'pattern' => $matches[0],
-                        ];
-                    }
+                if (preg_match($pattern, $content, $matches) === 1) {
+                    $violations[] = ['file' => $file, 'pattern' => $matches[0]];
                 }
             }
         }
@@ -100,18 +91,10 @@ class SQLInjectionTest extends TestCase
         $queryPattern = '/\$\w+->query\s*\(\s*["\'][^"\']*\$/i';
         $violations = [];
 
-        foreach ($this->phpFiles as $file) {
-            $content = file_get_contents($file);
-            if ($content === false) {
-                continue;
-            }
-
+        foreach ($this->phpFiles as $file => $content) {
             // Look for query() with variable interpolation
-            if (preg_match($queryPattern, $content, $matches)) {
-                $violations[] = [
-                    'file' => basename($file),
-                    'match' => $matches[0],
-                ];
+            if (preg_match($queryPattern, $content, $matches) === 1) {
+                $violations[] = ['file' => $file, 'match' => $matches[0]];
             }
         }
 
@@ -125,45 +108,29 @@ class SQLInjectionTest extends TestCase
     {
         $prepareWithoutBind = [];
 
-        foreach ($this->phpFiles as $file) {
-            $content = file_get_contents($file);
-            if ($content === false) {
+        foreach ($this->phpFiles as $file => $content) {
+            // Statements mit Platzhalter (->prepare('…?…') oder db_prepare($conn, '…?…'))
+            preg_match_all(
+                '/(?:->prepare|(?<!function )\bdb_prepare)\s*\((?:\s*\$\w+\s*,)?\s*([\'"])((?:(?!\1).)*)\1/s',
+                $content,
+                $prepareMatches
+            );
+            $withPlaceholder = count(array_filter($prepareMatches[2], static fn (string $sql): bool => str_contains($sql, '?')));
+            if ($withPlaceholder === 0) {
                 continue;
             }
 
-            // Count prepare() calls
-            preg_match_all('/->prepare\s*\(/i', $content, $prepareMatches);
-            $prepareCount = count($prepareMatches[0]);
+            $bindCount = preg_match_all('/->bind_param\s*\(/i', $content)
+                + preg_match_all('/->execute\s*\(\s*\[/i', $content);
 
-            if ($prepareCount === 0) {
-                continue;
-            }
-
-            // Count bind_param() calls
-            preg_match_all('/->bind_param\s*\(/i', $content, $bindMatches);
-            $bindCount = count($bindMatches[0]);
-
-            // Also count execute() with array parameter (alternative binding)
-            preg_match_all('/->execute\s*\(\s*\[/i', $content, $executeWithArrayMatches);
-            $executeWithArrayCount = count($executeWithArrayMatches[0]);
-
-            $totalBinds = $bindCount + $executeWithArrayCount;
-
-            // Every prepare should have a corresponding bind
-            if ($prepareCount > $totalBinds) {
-                $prepareWithoutBind[] = [
-                    'file' => basename($file),
-                    'prepares' => $prepareCount,
-                    'binds' => $totalBinds,
-                ];
+            if ($withPlaceholder > $bindCount) {
+                $prepareWithoutBind[] = ['file' => $file, 'prepares' => $withPlaceholder, 'binds' => $bindCount];
             }
         }
 
-        // This is a soft check - some prepares might not need binds (no parameters)
-        // We verify that most files have proper binding
         $this->assertEmpty(
             $prepareWithoutBind,
-            'Some files have significantly more prepare() than bind_param() calls: ' .
+            'Some files have more prepared statements with placeholders than bind_param() calls: ' .
             print_r($prepareWithoutBind, true)
         );
     }
@@ -179,19 +146,10 @@ class SQLInjectionTest extends TestCase
         ];
 
         $violations = [];
-
-        foreach ($this->phpFiles as $file) {
-            $content = file_get_contents($file);
-            if ($content === false) {
-                continue;
-            }
-
+        foreach ($this->phpFiles as $file => $content) {
             foreach ($dangerousPatterns as $pattern) {
-                if (preg_match($pattern, $content, $matches)) {
-                    $violations[] = [
-                        'file' => basename($file),
-                        'match' => substr($matches[0], 0, 50) . '...',
-                    ];
+                if (preg_match($pattern, $content, $matches) === 1) {
+                    $violations[] = ['file' => $file, 'match' => substr($matches[0], 0, 50) . '...'];
                 }
             }
         }

@@ -6,10 +6,64 @@ declare(strict_types=1);
  * PowerClan - PHP/MySQL Clan Portal
  * Picture Display (with Path Traversal Protection)
  *
+ * Zeigt nur Bilder aus dem eigenen Ordner images/ (Mitgliederbilder,
+ * Clanwar-Screenshots). Externe Bilder verlinkt das Profil direkt.
+ *
  * @copyright 2001-2026 PowerScripts
  * @license   MIT License
  * @link      https://github.com/schubertnico/PowerClan.git
  */
+
+if (!function_exists('pc_showpic_resolve')) {
+    /**
+     * Prüft einen Bildpfad und liefert den sauberen relativen Pfad unter images/
+     * oder eine Fehlermeldung.
+     *
+     * Ein angehängter Query-Teil (etwa „?v=2“) wird ignoriert. Erlaubt sind nur
+     * vorhandene Dateien mit den Endungen jpg, jpeg, png, gif und webp, die nach
+     * dem Auflösen aller Pfadangaben wirklich im Ordner images/ liegen.
+     *
+     * @return array{path: string|null, error: string|null}
+     */
+    function pc_showpic_resolve(string $raw): array
+    {
+        $invalid = ['path' => null, 'error' => 'Ungültiger Bildpfad!'];
+
+        $raw = trim($raw);
+        if ($raw === '') {
+            return ['path' => null, 'error' => 'Es wurde kein Pfad angegeben!'];
+        }
+        // Keine Adressen mit Schema oder Host, keine Backslashes, keine Nullbytes
+        if (preg_match('~^[a-z][a-z0-9+.\-]*:~i', $raw) || str_starts_with($raw, '//') || str_contains($raw, '\\') || str_contains($raw, "\0")) {
+            return $invalid;
+        }
+
+        $path = (string) parse_url($raw, PHP_URL_PATH);
+        $path = ltrim(rawurldecode($path), '/');
+        if (str_starts_with($path, './')) {
+            $path = substr($path, 2);
+        }
+        if (!str_starts_with($path, 'images/') || str_contains($path, '..')) {
+            return $invalid;
+        }
+
+        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        if (!in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
+            return $invalid;
+        }
+
+        $imagesDir = realpath(__DIR__ . '/images');
+        $real = realpath(__DIR__ . '/' . $path);
+        if ($imagesDir === false || $real === false || !is_file($real)) {
+            return ['path' => null, 'error' => 'Das Bild wurde nicht gefunden.'];
+        }
+        if (!str_starts_with($real, $imagesDir . DIRECTORY_SEPARATOR)) {
+            return $invalid;
+        }
+
+        return ['path' => $path, 'error' => null];
+    }
+}
 
 ?>
 <!--HEADER FILE-->
@@ -19,57 +73,17 @@ declare(strict_types=1);
 <div class="card shadow-sm mb-4">
     <div class="card-body text-center">
 <?php
-$path = $_GET['path'] ?? '';
+$picture = pc_showpic_resolve(is_string($_GET['path'] ?? null) ? $_GET['path'] : '');
 
-if (empty($path)) {
-    default_error('index.php', 'Es wurde kein Pfad angegeben!');
+if ($picture['path'] !== null) {
+    // Jeden Pfadteil einzeln kodieren (Leerzeichen, Umlaute im Dateinamen)
+    $src = implode('/', array_map('rawurlencode', explode('/', $picture['path'])));
+    echo '<a class="d-inline-block" href="javascript:history.back()" title="Zur vorherigen Seite">'
+        . '<img src="' . e($src) . '" class="img-fluid rounded shadow-sm" alt="Großansicht">'
+        . '</a>'
+        . '<div class="mt-3"><a id="pcShowpicBack" class="btn btn-outline-secondary btn-sm" href="javascript:history.back()">&laquo; Zurück</a></div>';
 } else {
-    // SECURITY: Path Traversal Protection
-    // Only allow specific directories and file extensions
-    $allowedDirs = ['images', 'images/wars'];
-    $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-
-    // Normalize the path - remove any directory traversal attempts
-    $path = str_replace(['../', '..\\', '..'], '', $path);
-
-    // Get the real path components
-    $pathInfo = pathinfo($path);
-    $extension = strtolower($pathInfo['extension'] ?? '');
-    $directory = $pathInfo['dirname'] ?? '';
-
-    // Validate file extension
-    $validExtension = in_array($extension, $allowedExtensions, true);
-
-    // Check if the file is in an allowed directory or is a direct URL
-    $isAllowedPath = false;
-
-    // Allow external URLs (http/https)
-    if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
-        $isAllowedPath = true;
-    } else {
-        // For local files, check if in allowed directory
-        foreach ($allowedDirs as $allowedDir) {
-            if ($directory === $allowedDir || $directory === './' . $allowedDir) {
-                $isAllowedPath = true;
-                break;
-            }
-        }
-        // Also allow files directly in images directory without subdirectory
-        if (str_starts_with($path, 'images/') && !str_contains($path, '..')) {
-            $isAllowedPath = true;
-        }
-    }
-
-    // Final validation
-    if ($validExtension && $isAllowedPath) {
-        $safePath = htmlspecialchars($path, ENT_QUOTES, 'UTF-8');
-        echo '<a class="d-inline-block" href="javascript:history.back()" title="Zur vorherigen Seite">'
-            . '<img src="' . $safePath . '" class="img-fluid rounded shadow-sm" alt="Zur vorherigen Seite">'
-            . '</a>'
-            . '<div class="mt-3"><a class="btn btn-outline-secondary btn-sm" href="javascript:history.back()">&laquo; Zurück</a></div>';
-    } else {
-        default_error('index.php', 'Ungültiger Bildpfad!');
-    }
+    default_error('index.php', (string) $picture['error']);
 }
 ?>
     </div>

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * PowerClan - PHP/MySQL Clan Portal
- * Delete War
+ * Clanwar löschen (samt Screenshots)
  *
  * @copyright 2001-2026 PowerScripts
  * @license   MIT License
@@ -12,13 +12,11 @@ declare(strict_types=1);
  */
 
 /** @var mysqli $conn */
-/** @var string $admin_tbl1 */
-/** @var string $admin_tbl2 */
-/** @var string $admin_tbl3 */
 /** @var array<string, mixed> $settings */
 /** @var array<string, mixed> $pcadmin */
 
 include __DIR__ . '/header.inc.php';
+require_once __DIR__ . '/wars.inc.php';
 ?>
 <!--MAINPAGE-->
 
@@ -26,80 +24,83 @@ include __DIR__ . '/header.inc.php';
 // CSRF protection
 csrf_check();
 
-if (($pcadmin['wars_del'] ?? '') === 'YES' || ($pcadmin['superadmin'] ?? '') === 'YES') {
-    $warid = $_GET['warid'] ?? $_POST['warid'] ?? '';
-
-    if (!empty($warid)) {
+if (!pc_can('wars_del')) {
+    echo '<div class="alert alert-warning" role="alert">Du hast keinen Zugang zu dieser Funktion!</div>';
+} else {
+    $warid = (int) ($_GET['warid'] ?? $_POST['warid'] ?? 0);
+    $row = null;
+    if ($warid > 0) {
         $stmt = db_prepare($conn, 'SELECT * FROM pc_wars WHERE id = ?');
-        $waridInt = (int) $warid;
-        $stmt->bind_param('i', $waridInt);
+        $stmt->bind_param('i', $warid);
         $stmt->execute();
         $result = $stmt->get_result();
-        if ($result === false) {
-            throw new RuntimeException('Failed to get result');
-        }
-        $num = mysqli_num_rows($result);
-
-        if ($num === 1) {
-            $row = mysqli_fetch_array($result, MYSQLI_ASSOC);
-            $stmt->close();
-            if (!is_array($row)) {
-                throw new RuntimeException('Failed to fetch war data');
-            }
-
-            $delwar = $_POST['delwar'] ?? '';
-
-            if ($delwar === 'YES' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-                $delStmt = db_prepare($conn, 'DELETE FROM pc_wars WHERE id = ?');
-                $delStmt->bind_param('i', $waridInt);
-                $delStmt->execute();
-                $delStmt->close();
-                echo '<div class="alert alert-success" role="alert">'
-                    . 'Der War wurde erfolgreich gelöscht. '
-                    . '<a class="alert-link" href="choosewar.php">Zur War-Übersicht</a></div>';
-            } else {
-                $date = date('d.m.Y', (int) $row['time']);
-                $time = date('H:i', (int) $row['time']);
-                $enemy = e($row['enemy'] ?? '');
-                $warId = (int) $row['id'];
-                ?>
-                <div class="card border-danger shadow-sm mb-4">
-                    <div class="card-header bg-danger text-white">
-                        <h1 class="h5 mb-0">War löschen?</h1>
-                    </div>
-                    <div class="card-body">
-                        <div class="alert alert-warning" role="alert">
-                            <strong>Achtung:</strong> Dieser Vorgang kann nicht rückgängig gemacht werden.
-                        </div>
-                        <p>
-                            Soll der War gegen <strong><?php echo $enemy; ?></strong> am
-                            <strong><?php echo $date; ?></strong> um <strong><?php echo $time; ?></strong>
-                            wirklich gelöscht werden?
-                        </p>
-                        <form action="delwar.php" method="post" class="d-flex flex-wrap gap-2">
-                            <?php echo csrf_field(); ?>
-                            <input type="hidden" name="warid" value="<?php echo $warId; ?>">
-                            <input type="hidden" name="delwar" value="YES">
-                            <button type="submit" class="btn btn-danger">Ja, War endgültig löschen</button>
-                            <a class="btn btn-outline-secondary" href="choosewar.php">Nein, abbrechen</a>
-                        </form>
-                    </div>
-                </div>
-                <?php
-            }
-        } else {
-            $stmt->close();
-            echo '<div class="alert alert-warning" role="alert">'
-                . 'Der gewählte War existiert nicht. '
-                . '<a class="alert-link" href="choosewar.php">Zurück zur Übersicht</a></div>';
-        }
-    } else {
-        echo '<div class="alert alert-warning" role="alert">'
-            . 'Bitte wähle einen War aus. '
-            . '<a class="alert-link" href="choosewar.php">Zur Übersicht</a></div>';
+        $fetched = $result instanceof mysqli_result ? mysqli_fetch_array($result, MYSQLI_ASSOC) : null;
+        $row = is_array($fetched) ? $fetched : null;
+        $stmt->close();
     }
-} else {
-    echo '<div class="alert alert-warning" role="alert">Du hast keinen Zugang zu dieser Funktion!</div>';
+
+    if ($warid <= 0) {
+        echo '<div class="alert alert-warning" role="alert">'
+            . 'Bitte wähle einen Clanwar aus. '
+            . '<a class="alert-link" href="choosewar.php">Zur Clanwar-Übersicht</a></div>';
+    } elseif ($row === null) {
+        echo '<div class="alert alert-warning" role="alert">'
+            . 'Der gewählte Clanwar existiert nicht. '
+            . '<a class="alert-link" href="choosewar.php">Zur Clanwar-Übersicht</a></div>';
+    } elseif (($_POST['delwar'] ?? '') === 'YES' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $delStmt = db_prepare($conn, 'DELETE FROM pc_wars WHERE id = ?');
+        $delStmt->bind_param('i', $warid);
+        $delStmt->execute();
+        $delStmt->close();
+        $deletedFiles = pc_war_delete_screenshots($row);
+
+        $note = match (true) {
+            $deletedFiles === 1 => ' Der Screenshot wurde ebenfalls gelöscht.',
+            $deletedFiles > 1 => ' Die ' . $deletedFiles . ' Screenshots wurden ebenfalls gelöscht.',
+            default => '',
+        };
+        echo '<div class="alert alert-success" role="alert">'
+            . 'Der Clanwar wurde gelöscht.' . $note . ' '
+            . '<a class="alert-link" href="choosewar.php">Zur Clanwar-Übersicht</a></div>';
+    } else {
+        $date = date('d.m.Y', (int) $row['time']);
+        $time = date('H:i', (int) $row['time']);
+        $screenCount = 0;
+        for ($i = 1; $i <= 3; $i++) {
+            if ((string) ($row['screen' . $i] ?? '') !== '') {
+                $screenCount++;
+            }
+        }
+        ?>
+        <div class="card border-danger shadow-sm mb-4">
+            <div class="card-header bg-danger text-white">
+                <h1 class="h5 mb-0">Clanwar löschen?</h1>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-warning" role="alert">
+                    <strong>Achtung:</strong> Dieser Vorgang kann nicht rückgängig gemacht werden.
+                </div>
+                <p>
+                    Soll der Clanwar gegen <strong><?php echo e($row['enemy'] ?? ''); ?></strong> am
+                    <strong><?php echo $date; ?></strong> um <strong><?php echo $time; ?> Uhr</strong>
+                    wirklich gelöscht werden?
+                    <?php if ($screenCount === 1): ?>
+                        Sein Screenshot wird ebenfalls gelöscht.
+                    <?php elseif ($screenCount > 1): ?>
+                        Seine <?php echo $screenCount; ?> Screenshots werden ebenfalls gelöscht.
+                    <?php endif; ?>
+                </p>
+                <form action="delwar.php" method="post" class="d-flex flex-wrap gap-2">
+                    <?php echo csrf_field(); ?>
+                    <input type="hidden" name="warid" value="<?php echo (int) $row['id']; ?>">
+                    <input type="hidden" name="delwar" value="YES">
+                    <button type="submit" id="pcDeleteConfirm" class="btn btn-danger">Ja, Clanwar endgültig löschen</button>
+                    <a class="btn btn-outline-secondary" href="choosewar.php">Nein, abbrechen</a>
+                </form>
+            </div>
+        </div>
+        <?php
+    }
 }
 ?>
 

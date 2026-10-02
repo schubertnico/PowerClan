@@ -6,24 +6,25 @@ declare(strict_types=1);
  * PowerClan - PHP/MySQL Clan Portal
  * Configuration File
  *
- * Copy this file to config.inc.php and adjust the values.
+ * Normalerweise legt install.php diese Datei an. Für eine Einrichtung von
+ * Hand: als config.inc.php speichern, die Zugangsdaten der Datenbank
+ * eintragen und die Tabellen aus powerclan.sql einspielen.
+ * Alle übrigen Einstellungen stehen in der Datenbank (Adminbereich →
+ * Konfiguration), die Version steht in PC_VERSION (functions.inc.php).
  *
  * @copyright 2001-2026 PowerScripts
  * @license   MIT License
  * @link      https://github.com/schubertnico/PowerClan.git
  */
 
-// Database Configuration
+// Datenbank
 $mysql = [
-    'host'     => 'localhost',  // Use 'db' for Docker
-    'user'     => 'your_username',
+    'host' => 'localhost',  // beim Hoster oft ein eigener Servername, im Docker-Stack 'db'
+    'user' => 'your_username',
     'password' => 'your_password',
     'database' => 'powerclan',
-    'port'     => 3306,
+    'port' => 3306,
 ];
 
-// Display Settings
-$settings = [
-    'tablebg1' => '#000000',
-    'footer'   => '',
-];
+// Wird beim Seitenaufruf mit der Konfiguration aus der Datenbank ergänzt.
+$settings = [];

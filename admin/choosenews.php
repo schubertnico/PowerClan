@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * PowerClan - PHP/MySQL Clan Portal
- * Choose News to Edit/Delete
+ * News verwalten (Liste mit Bearbeiten/Löschen)
  *
  * @copyright 2001-2026 PowerScripts
  * @license   MIT License
@@ -12,9 +12,6 @@ declare(strict_types=1);
  */
 
 /** @var mysqli $conn */
-/** @var string $admin_tbl1 */
-/** @var string $admin_tbl2 */
-/** @var string $admin_tbl3 */
 /** @var array<string, mixed> $settings */
 /** @var array<string, mixed> $pcadmin */
 
@@ -23,20 +20,22 @@ include __DIR__ . '/header.inc.php';
 <!--MAINPAGE-->
 
 <?php
-$query = 'SELECT * FROM pc_news ORDER BY id DESC';
-$result = db_query($conn, $query);
+$result = db_query($conn, 'SELECT * FROM pc_news ORDER BY time DESC, id DESC');
 $num = mysqli_num_rows($result);
+$ownId = (int) ($pcadmin['id'] ?? 0);
+$canEditAll = pc_can('news_edit');
+$canDel = pc_can('news_del');
 ?>
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-body-secondary d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h1 class="h4 mb-0">News verwalten</h1>
         <?php if (pc_can('news_add')): ?>
-            <a class="btn btn-sm btn-primary" href="addnews.php">News hinzufügen</a>
+            <a class="btn btn-sm btn-primary" id="pcNewsAdd" href="addnews.php">News hinzufügen</a>
         <?php endif; ?>
     </div>
     <?php if ($num === 0): ?>
         <div class="card-body">
-            <div class="alert alert-info mb-0" role="alert">Keine News vorhanden.</div>
+            <div class="alert alert-info mb-0" role="alert">Noch keine News vorhanden.</div>
         </div>
     <?php else: ?>
         <div class="table-responsive">
@@ -46,36 +45,30 @@ $num = mysqli_num_rows($result);
                         <th scope="col" style="width: 110px">Datum</th>
                         <th scope="col">Titel</th>
                         <th scope="col" style="width: 200px">Autor</th>
-                        <th scope="col" class="text-end" style="width: 220px">Aktionen</th>
+                        <th scope="col" class="text-end" style="width: 200px">Aktionen</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php while ($row = mysqli_fetch_array($result, MYSQLI_ASSOC)):
-                        $date = date('d.m.Y', (int) $row['time']);
-                        $title = e($row['title'] ?? '');
-                        $nick = e($row['nick'] ?? '');
-                        $email = e($row['email'] ?? '');
                         $newsId = (int) $row['id'];
-                        $authorId = (int) ($row['userid'] ?? 0);
-
-                        // BUG-021: Aktionslinks nur bei tatsächlicher Berechtigung
-                        $canEdit = pc_can('news_edit') || $authorId === (int) ($pcadmin['id'] ?? 0);
-                        $canDel = pc_can('news_del');
+                        $title = (string) ($row['title'] ?? '');
+                        // BUG-021: Aktionslinks nur bei tatsächlicher Berechtigung; der Autor darf seine News bearbeiten
+                        $canEdit = $canEditAll || (int) ($row['userid'] ?? 0) === $ownId;
                         ?>
-                        <tr>
-                            <td><span class="text-body-secondary small"><?php echo $date; ?></span></td>
-                            <td><?php echo $title; ?></td>
-                            <td><a class="link-secondary" href="mailto:<?php echo $email; ?>"><?php echo $nick; ?></a></td>
+                        <tr id="pcNewsRow<?php echo $newsId; ?>">
+                            <td><span class="text-body-secondary small"><?php echo date('d.m.Y', (int) $row['time']); ?></span></td>
+                            <td><?php echo e($title); ?></td>
+                            <td><?php echo e($row['nick'] ?? ''); ?></td>
                             <td class="text-end">
                                 <?php if (!$canEdit && !$canDel): ?>
                                     <span class="text-body-secondary small">&mdash;</span>
                                 <?php else: ?>
-                                    <div class="btn-group btn-group-sm" role="group" aria-label="News-Aktionen">
+                                    <div class="btn-group btn-group-sm" role="group" aria-label="Aktionen für die News <?php echo e($title); ?>">
                                         <?php if ($canEdit): ?>
-                                            <a class="btn btn-outline-primary" href="editnews.php?newsid=<?php echo $newsId; ?>">Editieren</a>
+                                            <a class="btn btn-outline-primary" id="pcNewsEdit<?php echo $newsId; ?>" href="editnews.php?newsid=<?php echo $newsId; ?>">Bearbeiten</a>
                                         <?php endif; ?>
                                         <?php if ($canDel): ?>
-                                            <a class="btn btn-outline-danger" href="delnews.php?newsid=<?php echo $newsId; ?>">Löschen</a>
+                                            <a class="btn btn-outline-danger" id="pcNewsDelete<?php echo $newsId; ?>" href="delnews.php?newsid=<?php echo $newsId; ?>">Löschen</a>
                                         <?php endif; ?>
                                     </div>
                                 <?php endif; ?>

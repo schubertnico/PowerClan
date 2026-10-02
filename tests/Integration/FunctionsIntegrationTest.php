@@ -180,6 +180,61 @@ class FunctionsIntegrationTest extends IntegrationTestCase
         $this->assertStringContainsString('Gewonnen', $output);
     }
 
+    #[Test]
+    public function warStatsUseSameRuleAsWarList(): void
+    {
+        // B02: nur Map 1 mit Ergebnis zählt als gewertet (früher „Offen“ in der Statistik)
+        $this->createWar(['map1' => 'de_dust2', 'res1' => '16:10', 'map2' => 'de_inferno', 'res2' => '']);
+        // M5/B04: ungültiges Format zählt nicht – Termin
+        $this->createWar(['map1' => 'de_dust2', 'res1' => '16-14', 'map2' => 'de_inferno', 'res2' => 'W']);
+        // Ergebnis ohne Map-Namen zählt nicht
+        $this->createWar(['map1' => 'de_dust2', 'res1' => '5:10', 'map2' => '', 'res2' => '', 'map3' => '', 'res3' => '13:0']);
+        // Unentschieden über zwei Maps
+        $this->createWar(['map1' => 'a', 'res1' => '13:11', 'map2' => 'b', 'res2' => '11:13']);
+        // Ohne Ergebnis: Termin
+        $this->createWar(['res1' => '', 'res2' => '']);
+
+        global $conn;
+        $this->assertSame(['won' => 1, 'lost' => 1, 'draw' => 1, 'open' => 2, 'total' => 5], pc_war_stats($conn));
+
+        ob_start();
+        getwarstats();
+        $output = (string) ob_get_clean();
+
+        $this->assertStringContainsString('aria-label="Clanwar-Statistik"', $output);
+        $counts = [];
+        preg_match_all('~<div class="text-uppercase small">([^<]+)</div>\s*<div class="display-6 fw-bold">(\d+)</div>~', $output, $m, PREG_SET_ORDER);
+        foreach ($m as $match) {
+            $counts[$match[1]] = (int) $match[2];
+        }
+        $this->assertSame(['Gewonnen' => 1, 'Verloren' => 1, 'Unentschieden' => 1, 'Offen' => 2, 'Gesamt' => 5], $counts);
+    }
+
+    #[Test]
+    public function getsettingsShowsErrorWhenConfigIsMissing(): void
+    {
+        global $conn, $settings;
+        $settings = [];
+        $result = $conn->query('SELECT * FROM pc_config WHERE id = 1');
+        $row = $result->fetch_assoc();
+        $this->assertIsArray($row);
+
+        $conn->query('DELETE FROM pc_config WHERE id = 1');
+        try {
+            getsettings();
+            $this->fail('getsettings() hätte abbrechen müssen');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Konfiguration fehlt', $e->getMessage());
+        } finally {
+            $columns = array_keys($row);
+            $stmt = $conn->prepare('INSERT INTO pc_config (`' . implode('`, `', $columns) . '`) VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')');
+            $values = array_map(static fn ($v): string => (string) $v, array_values($row));
+            $stmt->bind_param(str_repeat('s', count($values)), ...$values);
+            $stmt->execute();
+            $stmt->close();
+        }
+    }
+
     // =========================================================================
     // db_prepare() Tests
     // =========================================================================
