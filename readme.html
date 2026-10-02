@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PowerClan &ndash; Dokumentation</title>
+    <title>PowerClan 2.4 &ndash; Dokumentation</title>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
@@ -122,11 +122,12 @@
 </head>
 <body>
 
-<h1>PowerClan</h1>
+<h1>PowerClan 2.4</h1>
 
 <p style="margin-bottom: 20px;">
+    <img src="https://img.shields.io/badge/version-2.4-0a4ea4?style=flat-square" alt="Version 2.4">
     <img src="https://img.shields.io/badge/PHP-8.4-777BB4?style=flat-square&logo=php&logoColor=white" alt="PHP 8.4">
-    <img src="https://img.shields.io/badge/tests-237%20passing-brightgreen?style=flat-square" alt="Tests 237 passing">
+    <img src="https://img.shields.io/badge/tests-500%20passing-brightgreen?style=flat-square" alt="Tests 500 passing">
     <img src="https://img.shields.io/badge/coverage-85%25-brightgreen?style=flat-square" alt="Coverage 85%">
     <img src="https://img.shields.io/badge/license-MIT-yellow?style=flat-square" alt="License MIT">
     <img src="https://img.shields.io/badge/PHPStan-level%208-1abc9c?style=flat-square" alt="PHPStan Level 8">
@@ -134,95 +135,153 @@
 </p>
 
 <div class="header-info">
-    <p><strong>Ein PHP/MySQL-basiertes Clan-Portal-Management-System.</strong></p>
+    <p><strong>Ein PHP/MySQL-basiertes Clan-Portal-Management-System:</strong> Clanseite mit News,
+        Mitgliedern und Clanwars sowie ein Adminbereich zur Pflege.</p>
     <p>
-        <strong>Version:</strong> 2.3 (PHP 8.4 &middot; Bootstrap 5.3)<br>
+        <strong>Version:</strong> 2.4 (PHP 8.4 &middot; Bootstrap 5.3)<br>
         <strong>Lizenz:</strong> MIT<br>
         <strong>Repository:</strong> <a href="https://github.com/schubertnico/PowerClan">github.com/schubertnico/PowerClan</a><br>
         <strong>Projektseite:</strong> <a href="https://www.powerscripts.org/projects-4.html">powerscripts.org/projects-4.html</a>
     </p>
 </div>
 
+<div class="info-box">
+    <strong>Video-Anleitungen:</strong> Auf der Projektseite
+    <a href="https://www.powerscripts.org/projects-4.html">www.powerscripts.org/projects-4.html</a>
+    gibt es Video-Anleitungen zu PowerClan.
+</div>
+
 <div class="success-box">
-    <strong>Schnellstart &ndash; in unter 5 Minuten einsatzbereit:</strong>
+    <strong>Schnellstart mit Docker:</strong>
 
 <pre><code># 1. Repository klonen
 git clone https://github.com/schubertnico/PowerClan.git
 cd PowerClan
 
-# 2. PHP-Dependencies installieren
-composer install
-
-# 3. Docker-Container starten (Web, MySQL, phpMyAdmin, Mailpit)
+# 2. Docker-Container starten (Web, MySQL, phpMyAdmin, Mailpit)
 docker compose -f .docker/docker-compose.yml up -d
 
-# 4. Im Browser Installation abschlie&szlig;en
+# 3. Installer im Browser aufrufen und die vier Schritte durchgehen
 #    http://localhost:8086/install.php
-#    Hostname: db  User: powerclan  PW: powerclan_secure_2024
-#    Datenbank: powerclan_v2.0  Port: 3306
+#    Datenbankserver: db  Port: 3306  Datenbank: powerclan_v2.0
+#    Benutzer: powerclan  Passwort: powerclan_secure_2024
+#    In Schritt 1 „Vorhandene PowerClan-Tabellen löschen und neu anlegen“
+#    anhaken (der Datenbank-Container spielt powerclan.sql beim ersten Start ein).
 
-# 5. Admin-Passwort aus Mailpit-UI holen
-#    http://localhost:8034
-
-# 6. Einloggen
+# 4. Im Adminbereich mit E-Mail-Adresse und Passwort aus Schritt 3 anmelden
 #    http://localhost:8086/admin/
+
+# Mails, etwa Zugangsdaten neuer Mitglieder: http://localhost:8034 (Mailpit)
 </code></pre>
-    Nach erfolgreicher Installation sperrt sich der Installer per <code>install.lock</code> selbst.
 </div>
 
 <h2>Inhaltsverzeichnis</h2>
 <div class="toc">
 <ul>
-    <li><a href="#features">Features</a></li>
+    <li><a href="#funktionen">Funktionen</a></li>
     <li><a href="#systemanforderungen">Systemanforderungen</a></li>
+    <li><a href="#installation">Installation mit dem Installer</a></li>
     <li><a href="#installation-docker">Installation mit Docker</a></li>
-    <li><a href="#installation-standalone">Installation ohne Docker</a></li>
+    <li><a href="#installation-manuell">Manuelle Installation mit powerclan.sql</a></li>
+    <li><a href="#update">Update von 2.x auf 2.4</a></li>
+    <li><a href="#konfiguration">Konfiguration</a></li>
     <li><a href="#nutzung">Nutzung</a></li>
-    <li><a href="#entwicklung">Entwicklung &amp; Qualit&auml;tssicherung</a></li>
-    <li><a href="#sicherheit">Sicherheit</a></li>
-    <li><a href="#changelog">Changelog</a></li>
+    <li><a href="#sicherheit">Sicherheitsfunktionen</a></li>
+    <li><a href="#datenschutz">Datenschutz</a></li>
+    <li><a href="#entwicklung">Entwicklung &amp; Qualitätssicherung</a></li>
+    <li><a href="#changelog">Versionshistorie</a></li>
     <li><a href="#dokumentation">Weitere Dokumentation</a></li>
     <li><a href="#kontakt">Kontakt &amp; Impressum</a></li>
 </ul>
 </div>
 
-<h2 id="features">Features</h2>
+<h2 id="funktionen">Funktionen</h2>
 <ul>
-    <li><strong>Mitgliederverwaltung</strong> &ndash; Profil, Kontaktdaten, Hardware-Infos, Avatar</li>
-    <li><strong>News-System</strong> &ndash; BBCode-Editor, Autoren-Attribution</li>
-    <li><strong>Clanwar-Verwaltung</strong> &ndash; Ergebnisse, Berichte, Screenshots, Ligen</li>
-    <li><strong>Rollenbasierte Rechte</strong> &ndash; <code>member_*</code>, <code>news_*</code>, <code>wars_*</code>, <code>superadmin</code></li>
-    <li><strong>CSRF-Schutz</strong> auf allen Formularen inkl. Login</li>
-    <li><strong>Serverseitige Sessions</strong> (kein Passwort-Hash im Cookie)</li>
-    <li><strong>Brute-Force-Drossel</strong> am Login (10 Versuche / Minute / Session)</li>
-    <li><strong>HTTP-Security-Header</strong> (X-Frame-Options, X-Content-Type-Options, Referrer-Policy)</li>
-    <li><strong>Mailpit-Integration</strong> f&uuml;r lokale Mail-Zustellung</li>
-    <li><strong>Installer-Lockfile</strong> &ndash; verhindert versehentliche Re-Installation</li>
+    <li><strong>Startseite</strong> &ndash; neueste News, Karte „Nächste Clanwars“ (Termine ohne Ergebnis)
+        und Karte „Neueste Clanwars“ (gespielte Clanwars mit Ergebnis)</li>
+    <li><strong>Mitglieder</strong> &ndash; Liste und Profile mit Aufgabe, echtem Namen, Alter, Discord,
+        Homepage, Hardware, Info und Bild; die E-Mail-Adresse erscheint nur, wenn das Mitglied es erlaubt</li>
+    <li><strong>News</strong> &ndash; BB-Codes <code>[b]</code>, <code>[i]</code>, <code>[u]</code>,
+        <code>[url]</code>, <code>[email]</code> mit Knöpfen im Editor; der Autor ist mit seinem
+        Mitgliederprofil verlinkt</li>
+    <li><strong>Clanwars</strong> &ndash; Gegner, Liga aus einer eigenen Liste, Datum und Uhrzeit, bis zu drei
+        Maps mit Ergebnis (eigene:gegnerische Runden, zum Beispiel <code>13:11</code>), Bericht und
+        Screenshots (JPG, PNG, WebP) im selben Formular</li>
+    <li><strong>Ergebnisse und Statistik</strong> &ndash; eine Regel für Startseite, Liste, Statistik und
+        Adminbereich: Termin, Gewonnen, Unentschieden oder Verloren</li>
+    <li><strong>Rechte</strong> &ndash; je Bereich (News, Clanwars, Mitglieder) anlegen, bearbeiten, löschen
+        sowie Superadmin; das Menü im Adminbereich zeigt nur erlaubte Funktionen</li>
+    <li><strong>Zugangsdaten per Mail</strong> &ndash; neue Mitglieder bekommen ein Passwort und einen Link in
+        den Adminbereich (UTF-8); scheitert der Versand, zeigt PowerClan das Passwort einmalig an</li>
+    <li><strong>Eigenes Profil</strong> &ndash; E-Mail-Adresse und Passwort lassen sich nur mit dem aktuellen
+        Passwort ändern</li>
+    <li><strong>Konfiguration im Browser</strong> &ndash; Clandaten, Absender-Adresse, Ligen, Anzahl der
+        Einträge auf der Startseite, Header- und Footer-Datei</li>
+    <li><strong>Installer in vier Schritten</strong> und <strong>update.php</strong> für Installationen ab 2.0</li>
+    <li><strong>Deutsche Oberfläche</strong>, Bootstrap&nbsp;5.3 lokal unter <code>assets/bootstrap-5.3.3/</code>
+        (kein CDN), responsive, kontrastreich (WCAG&nbsp;AA), sichtbarer Fokus, Skip-Link</li>
+    <li><strong>Sicherheitsfunktionen</strong> &ndash; siehe <a href="#sicherheit">Sicherheitsfunktionen</a></li>
 </ul>
 
 <h2 id="systemanforderungen">Systemanforderungen</h2>
 <table>
     <tr><th>Komponente</th><th>Version</th><th>Hinweis</th></tr>
-    <tr><td>PHP</td><td>8.4+</td><td>Mit <code>mysqli</code>-Extension</td></tr>
+    <tr><td>PHP</td><td>8.4+</td><td>Mit den Erweiterungen <code>mysqli</code> und <code>mbstring</code></td></tr>
     <tr><td>MySQL</td><td>8.0+</td><td>Oder MariaDB 10.6+</td></tr>
-    <tr><td>Composer</td><td>2.x</td><td>F&uuml;r Entwicklung / Dependencies</td></tr>
-    <tr><td>Docker</td><td>24.x</td><td>Optional, empfohlen</td></tr>
+    <tr><td>Schreibrechte</td><td>&ndash;</td><td>PowerClan-Ordner (für <code>config.inc.php</code> und
+        <code>install.lock</code>), <code>images/wars/</code> (Screenshots)</td></tr>
+    <tr><td>Composer</td><td>2.x</td><td>Nur für Entwicklung und Tests</td></tr>
+    <tr><td>Docker</td><td>24.x</td><td>Optional</td></tr>
 </table>
 
-<h2 id="installation-docker">Installation mit Docker (empfohlen)</h2>
+<h2 id="installation">Installation mit dem Installer (empfohlen)</h2>
+<ol>
+    <li>Alle Dateien per FTP in einen Ordner auf dem Webspace laden.</li>
+    <li>Beim Hoster eine MySQL-Datenbank anlegen und die Zugangsdaten notieren.</li>
+    <li><code>install.php</code> im Browser aufrufen, zum Beispiel
+        <code>https://www.mein-clan.de/powerclan/install.php</code>. Die Startseite prüft die Voraussetzungen
+        (PHP-Version, Erweiterungen, Schreibrechte).</li>
+    <li>Die vier Schritte durchgehen (siehe Tabelle).</li>
+    <li>Im Adminbereich (<code>/admin/</code>) mit der E-Mail-Adresse und dem Passwort aus Schritt&nbsp;3 anmelden.</li>
+</ol>
+<table>
+    <tr><th>Schritt</th><th>Inhalt</th></tr>
+    <tr><td>1. Datenbank</td><td>Datenbankserver, Port, Datenbankname, Benutzername und Passwort. Der Installer
+        prüft die Verbindung und ob der Benutzer Tabellen anlegen darf. Gibt es schon PowerClan-Tabellen, muss das
+        Löschen ausdrücklich bestätigt werden &ndash; für bestehende Installationen gibt es <code>update.php</code>.</td></tr>
+    <tr><td>2. Clan</td><td>Clanname, Clantag (höchstens 10 Zeichen) und Adresse der Clanseite. Die Adresse wird
+        aus der aufgerufenen URL vorgeschlagen.</td></tr>
+    <tr><td>3. Superadmin</td><td>Nickname, E-Mail-Adresse und ein <strong>eigenes Passwort</strong> mit
+        Wiederholung (mindestens 8 Zeichen, kein Leerzeichen am Anfang oder Ende). Mit „PowerClan installieren“
+        legt der Installer die Tabellen aus <code>powerclan.sql</code> (utf8mb4), die Konfiguration, den
+        Superadmin, <code>config.inc.php</code> und <code>install.lock</code> an.</td></tr>
+    <tr><td>4. Fertig</td><td>Hinweis „install.php jetzt löschen“ mit einem Knopf, der die Datei löscht. Fehlen
+        dafür die Schreibrechte, meldet der Installer das; dann <code>install.php</code> per FTP löschen.</td></tr>
+</table>
 
-<h3>1. Repository klonen und Dependencies installieren</h3>
+<div class="info-box">
+    <strong>Hinweise:</strong>
+    <ul>
+        <li><code>install.lock</code> sperrt den Installer nach dem Lauf. Sicher ist aber nur eine gelöschte
+            <code>install.php</code>.</li>
+        <li>Liegt schon eine <code>config.inc.php</code> im Ordner, startet der Installer nicht und verweist auf
+            <code>update.php</code>. Für eine Neuinstallation zuerst <code>config.inc.php</code> (und
+            gegebenenfalls <code>install.lock</code>) löschen.</li>
+        <li>Der Installer verschickt seit 2.4 kein Zufallspasswort mehr per Mail.</li>
+    </ul>
+</div>
+
+<h2 id="installation-docker">Installation mit Docker</h2>
+
+<h3>1. Repository klonen und Container starten</h3>
 <pre><code>git clone https://github.com/schubertnico/PowerClan.git
 cd PowerClan
-composer install</code></pre>
+docker compose -f .docker/docker-compose.yml up -d
 
-<h3>2. Container starten</h3>
-<pre><code>docker compose -f .docker/docker-compose.yml up -d
-
-# Status pr&uuml;fen (alle Container sollten 'healthy' sein)
+# Status prüfen (alle Container sollten 'healthy' sein)
 docker compose -f .docker/docker-compose.yml ps</code></pre>
 
-<h3>3. Dienste &amp; Ports</h3>
+<h3>2. Dienste &amp; Ports</h3>
 <table>
     <tr><th>Service</th><th>Container</th><th>Port</th><th>URL</th></tr>
     <tr><td>Web (PHP 8.4)</td><td><code>powerclan_web</code></td><td>8086</td><td><a href="http://localhost:8086">http://localhost:8086</a></td></tr>
@@ -232,83 +291,151 @@ docker compose -f .docker/docker-compose.yml ps</code></pre>
     <tr><td>Mailpit (Web-UI)</td><td><code>powerclan_mailpit</code></td><td>8034</td><td><a href="http://localhost:8034">http://localhost:8034</a></td></tr>
 </table>
 
-<h3>4. Installation abschlie&szlig;en</h3>
+<h3>3. Installer ausführen</h3>
 <ol>
     <li>Aufruf: <a href="http://localhost:8086/install.php">http://localhost:8086/install.php</a></li>
-    <li>Schritt&nbsp;2 &ndash; MySQL-Host: <code>db</code>, User: <code>powerclan</code>,
-        Passwort: <code>powerclan_secure_2024</code>, Datenbank: <code>powerclan_v2.0</code>, Port: <code>3306</code></li>
-    <li>Schritt&nbsp;3/4 &ndash; Nickname + E-Mail des ersten Superadmins eingeben</li>
-    <li>Generiertes Passwort aus Mailpit abrufen: <a href="http://localhost:8034">http://localhost:8034</a></li>
-    <li>Einloggen: <a href="http://localhost:8086/admin/">http://localhost:8086/admin/</a></li>
+    <li>Schritt&nbsp;1 &ndash; Datenbankserver: <code>db</code>, Port: <code>3306</code>, Datenbank:
+        <code>powerclan_v2.0</code>, Benutzer: <code>powerclan</code>, Passwort: <code>powerclan_secure_2024</code>.
+        Weil der Datenbank-Container <code>powerclan.sql</code> beim ersten Start einspielt,
+        „Vorhandene PowerClan-Tabellen löschen und neu anlegen“ anhaken.</li>
+    <li>Schritt&nbsp;2 und 3 &ndash; Clan und Superadmin mit eigenem Passwort</li>
+    <li>Anmelden: <a href="http://localhost:8086/admin/">http://localhost:8086/admin/</a></li>
+    <li>Mails des Systems: <a href="http://localhost:8034">http://localhost:8034</a> (Mailpit)</li>
 </ol>
 
-<div class="info-box">
-    <strong>Installer-Sperre:</strong> Nach erfolgreichem Abschluss wird <code>install.lock</code>
-    im Projekt-Root angelegt &ndash; <code>install.php</code> antwortet dann automatisch mit HTTP&nbsp;403.
-    Zum erneuten Ausf&uuml;hren die Datei l&ouml;schen.
-</div>
-
-<h2 id="installation-standalone">Installation ohne Docker</h2>
-
-<h3>1. Konfiguration anlegen</h3>
-<pre><code>cp config.inc.php.example config.inc.php</code></pre>
-<p>Datei bearbeiten:</p>
+<h2 id="installation-manuell">Manuelle Installation mit powerclan.sql</h2>
+<p>Ohne Installer, etwa wenn der Webserver keine Dateien schreiben darf:</p>
+<ol>
+    <li>Alle Dateien hochladen und beim Hoster eine Datenbank anlegen.</li>
+    <li><code>powerclan.sql</code> einspielen, zum Beispiel in phpMyAdmin über „Importieren“. Die Datei löscht
+        vorhandene PowerClan-Tabellen (<code>DROP TABLE</code>) und legt alle Tabellen neu an.</li>
+    <li><code>config.inc.php.example</code> als <code>config.inc.php</code> speichern und die Zugangsdaten der
+        Datenbank eintragen (siehe unten).</li>
+    <li><code>install.php</code> und <code>update.php</code> vom Server löschen.</li>
+    <li>Im Adminbereich mit dem Standard-Admin anmelden: E-Mail-Adresse <code>admin@example.com</code>,
+        Passwort <code>admin123</code>.</li>
+    <li>Unter „Mein Profil“ sofort eigene E-Mail-Adresse und eigenes Passwort eintragen (dafür ist das aktuelle
+        Passwort <code>admin123</code> nötig).</li>
+    <li>Unter „Konfiguration“ Clanname, Clantag, Adresse der Clanseite und Absender-Adresse eintragen.
+        <code>powerclan.sql</code> lässt die Adresse leer; das Formular schlägt sie aus der aufgerufenen Adresse vor.</li>
+</ol>
 <pre><code>&lt;?php
 $mysql = [
     'host'     =&gt; 'localhost',
-    'user'     =&gt; 'dein_user',
+    'user'     =&gt; 'dein_benutzer',
     'password' =&gt; 'dein_passwort',
     'database' =&gt; 'powerclan',
     'port'     =&gt; 3306,
 ];</code></pre>
+<div class="warning-box">
+    <strong>Standard-Admin sofort ändern:</strong> Die Zugangsdaten <code>admin@example.com</code> /
+    <code>admin123</code> aus <code>powerclan.sql</code> sind öffentlich bekannt. E-Mail-Adresse und Passwort
+    direkt nach der ersten Anmeldung im Profil ändern.
+</div>
 
-<h3>2. Installation per Web-Browser</h3>
-<pre><code># http://&lt;dein-host&gt;/install.php aufrufen
-# Fallback: Wird mail() nicht lokal zugestellt, bekommt der Admin
-# das generierte Passwort zur Absicherung im Browser angezeigt.</code></pre>
+<h2 id="update">Update von 2.x auf 2.4</h2>
+<p><code>update.php</code> bringt die Datenbank einer Installation von PowerClan 2.0 bis 2.3 auf den Stand 2.4.</p>
+<ol>
+    <li><strong>Sicherung anlegen:</strong> die Datenbank (zum Beispiel in phpMyAdmin über „Exportieren“) und alle Dateien.</li>
+    <li><strong>Dateien ersetzen:</strong> die Dateien von 2.4 hochladen und die vorhandenen überschreiben &ndash;
+        <strong>außer</strong> <code>config.inc.php</code> und dem Ordner <code>images/</code> (Mitgliederbilder
+        und Screenshots). Wer <code>header.pc</code> oder <code>footer.pc</code> angepasst hat, überträgt die
+        Anpassungen danach in die neuen Dateien.</li>
+    <li><strong>update.php aufrufen:</strong> zum Beispiel <code>https://www.mein-clan.de/powerclan/update.php</code>.
+        Die Seite zeigt vorher, was erledigt wird.</li>
+    <li><strong>Als Superadmin bestätigen:</strong> E-Mail-Adresse und Passwort eines Superadmins eingeben und
+        „Aktualisierung starten“ klicken.</li>
+    <li><strong>Danach löschen:</strong> Mit dem Knopf „update.php jetzt löschen“ entfernt PowerClan die Datei;
+        klappt das nicht, per FTP löschen. Liegt noch eine <code>install.php</code> auf dem Server, ebenfalls löschen.</li>
+</ol>
 
-<h3>3. Berechtigungen (Linux/macOS)</h3>
-<pre><code>chmod 755 logs/
-chmod 644 config.inc.php</code></pre>
+<h3>Was update.php tut</h3>
+<ul>
+    <li>Es ergänzt nur: fehlende Tabellen (<code>pc_login_attempts</code>) und Spalten (<code>leagues</code>,
+        <code>mail_from</code>, <code>discord</code>, <code>show_email</code>, <code>pw_changed</code>),
+        Zeitstempel als <code>bigint</code> (Termine nach dem 19.01.2038), bei Installationen aus 2.0 die
+        Passwortspalte auf 255 Zeichen. Gelöscht wird nichts; auch die alte ICQ-Spalte bleibt, wird aber nicht
+        mehr angezeigt.</li>
+    <li>Die Ligen der vorhandenen Clanwars übernimmt es zusammen mit der Vorgabe in die Konfiguration.</li>
+    <li>Eine leere Adresse der Clanseite oder die alte Vorgabe <code>powerscripts.org</code> ersetzt es durch die
+        aufgerufene Adresse.</li>
+    <li>Fehlt <code>install.lock</code>, legt es die Datei an.</li>
+    <li>Es lässt sich beliebig oft aufrufen. Ist nichts zu tun, meldet es „Die Datenbank ist bereits auf dem Stand 2.4.“</li>
+    <li>Tabellen mit älterem Zeichensatz stellt es nicht um, weil das bei falsch gespeicherten Umlauten Daten
+        verändern kann; es weist nur darauf hin.</li>
+</ul>
+
+<div class="info-box">
+    <strong>Nach dem Update:</strong> Unter „Konfiguration“ die Absender-Adresse eintragen.
+    E-Mail-Adressen der Mitglieder sind öffentlich zunächst ausgeblendet; jedes Mitglied kann sie im Profil wieder
+    einblenden (siehe <a href="#datenschutz">Datenschutz</a>).
+</div>
+
+<h2 id="konfiguration">Konfiguration</h2>
+<p>Die Konfiguration steht in der Datenbank und wird im Adminbereich unter „Konfiguration“ gepflegt; nur
+   Superadmins sehen diesen Menüpunkt. <code>config.inc.php</code> enthält nur die Zugangsdaten der Datenbank.</p>
+<table>
+    <tr><th>Feld</th><th>Bedeutung</th></tr>
+    <tr><td>Clanname</td><td>Pflichtfeld, höchstens 150 Zeichen</td></tr>
+    <tr><td>Clantag</td><td>Pflichtfeld, höchstens 10 Zeichen</td></tr>
+    <tr><td>Adresse der Clanseite</td><td>Vollständige Adresse des PowerClan-Ordners mit <code>http://</code> oder
+        <code>https://</code>. Daraus entsteht der Link zum Adminbereich in Mails. Ist das Feld leer, schlägt das
+        Formular die aktuelle Adresse vor.</td></tr>
+    <tr><td><strong>Absender-Adresse</strong> (neu)</td><td>Von dieser Adresse verschickt PowerClan Mails. Eine
+        Adresse der eigenen Domain verwenden, sonst landen Mails leicht im Spam. Leer: <code>noreply@</code> mit
+        dem Namen des Servers.</td></tr>
+    <tr><td><strong>Ligen</strong> (neu)</td><td>Eine Liga je Zeile, zusammen höchstens 1000 Zeichen. Diese Auswahl
+        erscheint beim Anlegen und Bearbeiten eines Clanwars. Vorgabe: Freundschaftsspiel, Training, Liga, Turnier.
+        Eine gespeicherte Liga, die nicht mehr in der Liste steht, bleibt beim Clanwar erhalten.</td></tr>
+    <tr><td>News auf der Startseite</td><td>1 bis 99</td></tr>
+    <tr><td>Clanwars auf der Startseite</td><td>1 bis 99, gilt für „Nächste Clanwars“ und „Neueste Clanwars“</td></tr>
+    <tr><td>Header-Datei / Footer-Datei</td><td>Dateiname im PowerClan-Ordner mit der Endung <code>.pc</code>,
+        <code>.html</code> oder <code>.htm</code>; die Datei muss existieren, PHP-Seiten sind nicht erlaubt.
+        Vorgabe: <code>header.pc</code> / <code>footer.pc</code>.</td></tr>
+</table>
+<p>Serverpfad und die früheren Farbfelder sind entfallen; die Spalten bleiben in der Datenbank, werden aber nicht
+   mehr genutzt.</p>
 
 <h2 id="nutzung">Nutzung</h2>
 
-<h3>&Ouml;ffentliche Seiten</h3>
+<h3>Öffentliche Seiten</h3>
 <table>
     <tr><th>Seite</th><th>Route</th><th>Inhalt</th></tr>
-    <tr><td>Startseite</td><td><code>/index.php</code></td><td>News-&Uuml;bersicht + letzte Wars</td></tr>
-    <tr><td>Mitglieder</td><td><code>/member.php</code></td><td>Mitgliederliste + Detailprofile</td></tr>
-    <tr><td>Wars</td><td><code>/wars.php</code></td><td>Clanwar-&Uuml;bersicht + Berichte</td></tr>
+    <tr><td>Startseite</td><td><code>/index.php</code></td><td>News, „Nächste Clanwars“, „Neueste Clanwars“</td></tr>
+    <tr><td>Mitglieder</td><td><code>/member.php</code></td><td>Mitgliederliste und Profile</td></tr>
+    <tr><td>Clanwars</td><td><code>/wars.php</code></td><td>Clanwars mit Ergebnis oder Status, Statistik, Berichte, Screenshots</td></tr>
 </table>
 
-<h3>Admin-Bereich</h3>
+<h3>Adminbereich</h3>
 <table>
-    <tr><th>Funktion</th><th>Route</th><th>Ben&ouml;tigte Rolle</th></tr>
-    <tr><td>Login</td><td><code>/admin/</code></td><td>Mitglied</td></tr>
-    <tr><td>Eigenes Profil</td><td><code>/admin/profile.php</code></td><td>Mitglied</td></tr>
-    <tr><td>News anlegen</td><td><code>/admin/addnews.php</code></td><td><code>news_add</code></td></tr>
-    <tr><td>News editieren/l&ouml;schen</td><td><code>/admin/choosenews.php</code></td><td><code>news_edit</code>/<code>news_del</code></td></tr>
-    <tr><td>Wars anlegen</td><td><code>/admin/addwar.php</code></td><td><code>wars_add</code></td></tr>
-    <tr><td>Wars editieren/l&ouml;schen</td><td><code>/admin/choosewar.php</code></td><td><code>wars_edit</code>/<code>wars_del</code></td></tr>
-    <tr><td>Mitglieder anlegen</td><td><code>/admin/addmember.php</code></td><td><code>member_add</code></td></tr>
-    <tr><td>Mitglieder editieren/l&ouml;schen</td><td><code>/admin/choosemember.php</code></td><td><code>member_edit</code>/<code>member_del</code></td></tr>
+    <tr><th>Menüpunkt</th><th>Route</th><th>Benötigtes Recht</th></tr>
+    <tr><td>Anmelden</td><td><code>/admin/</code></td><td>Mitglied</td></tr>
+    <tr><td>Mein Profil</td><td><code>/admin/profile.php</code></td><td>Mitglied</td></tr>
+    <tr><td>News hinzufügen</td><td><code>/admin/addnews.php</code></td><td><code>news_add</code></td></tr>
+    <tr><td>News verwalten</td><td><code>/admin/choosenews.php</code></td><td><code>news_edit</code>/<code>news_del</code></td></tr>
+    <tr><td>Clanwar hinzufügen</td><td><code>/admin/addwar.php</code></td><td><code>wars_add</code></td></tr>
+    <tr><td>Clanwars verwalten</td><td><code>/admin/choosewar.php</code></td><td><code>wars_edit</code>/<code>wars_del</code></td></tr>
+    <tr><td>Mitglied hinzufügen</td><td><code>/admin/addmember.php</code></td><td><code>member_add</code></td></tr>
+    <tr><td>Mitglieder verwalten</td><td><code>/admin/choosemember.php</code></td><td><code>member_edit</code>/<code>member_del</code></td></tr>
     <tr><td>Konfiguration</td><td><code>/admin/editconfig.php</code></td><td><code>superadmin</code></td></tr>
 </table>
+<p>Rechte vergibt nur ein Superadmin (siehe <a href="#sicherheit">Sicherheitsfunktionen</a>).</p>
 
-<h2 id="entwicklung">Entwicklung &amp; Qualit&auml;tssicherung</h2>
+<h2 id="entwicklung">Entwicklung &amp; Qualitätssicherung</h2>
 <table>
     <tr><th>Tool</th><th>Version</th><th>Einstellung</th><th>Zweck</th></tr>
     <tr><td>PHPStan</td><td>2.x</td><td>Level 8</td><td>Statische Analyse</td></tr>
     <tr><td>Psalm</td><td>6.x</td><td>Level 4</td><td>Typ-Analyse</td></tr>
     <tr><td>PHP-CS-Fixer</td><td>3.x</td><td>PSR-12</td><td>Code Style</td></tr>
-    <tr><td>PHPUnit</td><td>11.x</td><td>&mdash;</td><td>237 Tests</td></tr>
+    <tr><td>PHPUnit</td><td>11.x</td><td>&mdash;</td><td>500 Tests (125 Unit, 314 Integration, 61 Security)</td></tr>
     <tr><td>Infection</td><td>0.32.x</td><td>&mdash;</td><td>Mutation Testing</td></tr>
     <tr><td>Rector</td><td>2.x</td><td>PHP 8.4</td><td>Refactoring</td></tr>
     <tr><td>PHPCS</td><td>4.x</td><td>PSR-12</td><td>Code Sniffer</td></tr>
 </table>
 
 <h3>Wichtige Composer-Scripts</h3>
-<pre><code>composer run check               # Komplett-Check (CS + PHPStan + Psalm + Tests)
+<pre><code>composer install                 # Entwicklungswerkzeuge installieren
+composer run check               # Komplett-Check (CS + PHPStan + Psalm + Unit-Tests)
 composer run phpstan             # PHPStan Level 8
 composer run psalm               # Psalm Level 4
 composer run test                # Alle PHPUnit-Tests
@@ -316,10 +443,10 @@ composer run test:unit           # Nur Unit-Tests
 composer run test:integration    # Nur Integration-Tests
 composer run test:security       # Nur Security-Tests
 composer run test:coverage       # Tests mit HTML-Coverage-Report
-composer run infection           # Mutation Testing (ben&ouml;tigt Xdebug)
+composer run infection           # Mutation Testing (benötigt Xdebug)
 composer run rector:dry          # Rector-Vorschau
 composer run rector              # Rector anwenden
-composer run cs-fix              # Code Style automatisch fixen</code></pre>
+composer run cs-fix              # Code Style automatisch korrigieren</code></pre>
 
 <h3>CI/CD (GitHub Actions)</h3>
 <p>Bei jedem Push und Pull-Request laufen automatisch:</p>
@@ -329,53 +456,130 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
     <li>Psalm Level 4</li>
     <li>PHPUnit mit Coverage</li>
     <li>Infection Mutation Testing</li>
-    <li>Composer Audit (bekannte Sicherheitsl&uuml;cken)</li>
+    <li>Composer Audit (bekannte Sicherheitslücken)</li>
     <li>PHP-CS-Fixer (Code-Style)</li>
 </ol>
 
-<h2 id="sicherheit">Sicherheit</h2>
+<h2 id="sicherheit">Sicherheitsfunktionen</h2>
+
+<h3>Anmeldung und Sitzung</h3>
 <ul>
-    <li><strong>SQL-Injection:</strong> ausschlie&szlig;lich Prepared Statements</li>
-    <li><strong>XSS:</strong> Output-Escaping via <code>e()</code>/<code>htmlspecialchars()</code></li>
-    <li><strong>CSRF:</strong> Token auf allen POST-Formularen, Rotation nach jedem erfolgreichen Submit</li>
-    <li><strong>Session-Management:</strong> serverseitige PHP-Sessions, <code>session_regenerate_id()</code>
-        nach Login, Invalidierung bei Passwortwechsel</li>
-    <li><strong>Passwort-Hashing:</strong> <code>password_hash(..., PASSWORD_DEFAULT)</code> (bcrypt cost 12)</li>
-    <li><strong>Legacy-Migration:</strong> base64-Passw&ouml;rter werden beim ersten Login automatisch auf bcrypt umgestellt</li>
-    <li><strong>Brute-Force-Drossel:</strong> 10 Fehlversuche/Minute/Session &rarr; HTTP&nbsp;429</li>
+    <li><strong>Anmeldedrossel:</strong> höchstens 10 Fehlversuche je IP-Adresse oder je E-Mail-Adresse in
+        15 Minuten. Danach nennt das Anmeldeformular die Wartezeit (HTTP&nbsp;429). Die Fehlversuche stehen in der
+        Tabelle <code>pc_login_attempts</code>; eine erfolgreiche Anmeldung löscht die Einträge der E-Mail-Adresse,
+        Einträge älter als ein Tag werden beim nächsten Anmeldeversuch entfernt.</li>
+    <li><strong>Leerlauf-Abmeldung</strong> nach 120 Minuten ohne Seitenaufruf.</li>
+    <li><strong>Passwortwechsel</strong> meldet alle anderen Sitzungen des Mitglieds ab; die eigene Sitzung bleibt bestehen.</li>
+    <li><strong>Aktuelles Passwort</strong> ist nötig, um im Profil E-Mail-Adresse oder Passwort zu ändern.</li>
+    <li><strong>Passwörter:</strong> mindestens 8, höchstens 100 Zeichen, kein Leerzeichen am Anfang oder Ende;
+        gespeichert mit <code>password_hash()</code>. Alte base64-Passwörter werden bei der Anmeldung umgestellt.</li>
+    <li>Serverseitige Sitzungen (kein Passwort-Hash im Cookie), neue Sitzungs-ID bei der Anmeldung, Cookies mit
+        <code>HttpOnly</code>, <code>SameSite=Lax</code> und unter HTTPS <code>Secure</code>; Abmelden nur mit Token.</li>
+</ul>
+
+<h3>Rechte</h3>
+<ul>
+    <li>Nur Superadmins sehen und vergeben Rechte. Wer Mitglieder anlegen darf (<code>member_add</code>), legt sie
+        ohne Rechte an.</li>
+    <li>Wer Mitglieder bearbeiten darf (<code>member_edit</code>), erreicht keine Superadmins und keine Mitglieder
+        mit Rechten, die er selbst nicht hat. Die eigenen Daten ändert jeder nur im Profil.</li>
+    <li>Das Menü zeigt nur erlaubte Funktionen; die Konfiguration nur Superadmins.</li>
+</ul>
+
+<h3>Eingaben und Ausgaben</h3>
+<ul>
+    <li><strong>SQL-Injection:</strong> ausschließlich Prepared Statements</li>
+    <li><strong>XSS:</strong> Ausgaben über <code>e()</code>/<code>htmlspecialchars()</code>; BB-Codes werden nur
+        paarweise umgesetzt, Links nur mit <code>http(s)://</code> bzw. gültiger E-Mail-Adresse</li>
+    <li><strong>CSRF:</strong> Token auf allen Formularen, ein Token je Sitzung, beim Anmelden erneuert</li>
+    <li><strong>Screenshots:</strong> nur JPG, PNG und WebP, am Dateiinhalt geprüft; verständliche Meldungen bei
+        zu großen Dateien</li>
+    <li><strong>Homepage-Felder</strong> nur mit <code>http(s)://</code></li>
+    <li><strong>showpic.php</strong> zeigt nur lokale Bilder aus <code>images/</code></li>
     <li><strong>HTTP-Security-Header:</strong> <code>X-Content-Type-Options</code>,
         <code>X-Frame-Options</code>, <code>Referrer-Policy</code></li>
-    <li><strong>Cookie-Flags:</strong> <code>HttpOnly</code>, <code>SameSite=Lax</code>,
-        <code>Secure</code> unter HTTPS</li>
-    <li><strong>Path-Traversal-Schutz</strong> in <code>showpic.php</code></li>
-    <li><strong>Installer-Lockfile:</strong> <code>install.php</code> sperrt sich nach Abschluss</li>
+    <li><strong>Installer und Update:</strong> <code>install.lock</code> sperrt den Installer; beide Seiten bieten
+        einen Knopf zum Löschen. <code>update.php</code> startet erst nach Anmeldung als Superadmin.</li>
 </ul>
 <p>Details: <a href="SECURITY.md">SECURITY.md</a>.
-   Sicherheitsl&uuml;cke melden: <a href="mailto:security@powerscripts.org">security@powerscripts.org</a>.</p>
+   Sicherheitslücke melden: <a href="mailto:security@powerscripts.org">security@powerscripts.org</a>.</p>
 
-<h2 id="changelog">Changelog</h2>
+<h2 id="datenschutz">Datenschutz</h2>
+<ul>
+    <li>Die E-Mail-Adresse eines Mitglieds erscheint im öffentlichen Profil nur, wenn es „E-Mail-Adresse öffentlich
+        im Profil zeigen“ einschaltet. Die Vorgabe ist aus &ndash; auch für bestehende Mitglieder nach dem Update.</li>
+    <li>News zeigen beim Autor keinen <code>mailto:</code>-Link mehr, sondern nur den Nickname mit Link zum
+        Mitgliederprofil.</li>
+    <li>Fehlgeschlagene Anmeldungen (IP-Adresse, E-Mail-Adresse, Zeitpunkt) dienen nur der Drossel. Einträge, die
+        älter als einen Tag sind, löscht PowerClan beim nächsten Anmeldeversuch.</li>
+</ul>
+
+<h2 id="changelog">Versionshistorie</h2>
+
+<h3>Version 2.4 (Oktober 2026)</h3>
+<p><strong>Sicherheit:</strong></p>
+<ul>
+    <li>BB-Codes neu umgesetzt: Links nur mit <code>http(s)://</code>, Tags nur paarweise, keine XSS-Lücke mehr
+        über <code>[url]</code> und <code>[email]</code></li>
+    <li>Rechte: Nur Superadmins vergeben Rechte; „Mitglieder bearbeiten“ erreicht keine Superadmins und keine
+        Konten mit mehr Rechten</li>
+    <li>Anmeldedrossel serverseitig je IP-Adresse und E-Mail-Adresse (Tabelle <code>pc_login_attempts</code>)
+        statt je Sitzung</li>
+    <li>Leerlauf-Abmeldung nach 120 Minuten; Passwortwechsel meldet andere Sitzungen ab; aktuelles Passwort für
+        E-Mail- und Passwortänderung</li>
+    <li>CSRF-Token je Sitzung (mehrere Tabs funktionieren), Abmelden mit Token</li>
+    <li>Screenshots: Typprüfung (JPG/PNG/WebP), verständliche Upload-Fehler; Homepage-Felder nur mit
+        <code>http(s)://</code>; <code>showpic.php</code> nur für lokale Bilder</li>
+</ul>
+<p><strong>Installation und Update:</strong></p>
+<ul>
+    <li>Installer in vier Schritten (Datenbank, Clan, Superadmin, Fertig) mit eigenem Passwort statt
+        Zufallspasswort per Mail</li>
+    <li>Tabellen aus <code>powerclan.sql</code> in utf8mb4; Knopf „install.php jetzt löschen“</li>
+    <li>Neu: <code>update.php</code> aktualisiert 2.0 bis 2.3 auf 2.4, wiederholbar und ohne Datenverlust, nach
+        Bestätigung als Superadmin</li>
+    <li>Die Version steht in <code>PC_VERSION</code> (<code>functions.inc.php</code>), nicht mehr in
+        <code>config.inc.php</code></li>
+</ul>
+<p><strong>Funktionen:</strong></p>
+<ul>
+    <li>Konfiguration: Absender-Adresse, eigene Ligen, Prüfung der Header- und Footer-Datei; Serverpfad und
+        wirkungslose Farbfelder entfernt</li>
+    <li>Clanwars: Datum und Uhrzeit als Felder, Prüfung der Ergebnisse, Screenshots im selben Formular, eine
+        Ergebnisregel für Startseite, Liste und Statistik, Karte „Nächste Clanwars“; Zeitstempel als
+        <code>bigint</code> (nach 2038)</li>
+    <li>Mitglieder: Discord statt ICQ, E-Mail-Adresse nur auf Wunsch öffentlich, Aufgabe schon beim Anlegen,
+        Mails in UTF-8 mit Link in den Adminbereich</li>
+</ul>
+<p><strong>Oberfläche:</strong></p>
+<ul>
+    <li>Durchgehend deutsche Begriffe (Mitglied, Clanwar, bearbeiten, Anmelden), Menü nach Rechten, Clanname im
+        Adminbereich, Fehlerseiten im Layout</li>
+    <li>Beispielbilder aus <code>images/wars</code> entfernt</li>
+</ul>
+<p><strong>Tests:</strong> 500 PHPUnit-Tests, PHPStan ohne Befund.</p>
 
 <h3>Version 2.3 (Mai 2026)</h3>
 <p><strong>Bootstrap-5-Migration &amp; Accessibility-Optimierung:</strong></p>
 <ul>
     <li>Komplette HTML-Ausgabe auf <strong>Bootstrap&nbsp;5.3.3</strong> umgestellt
-        (&ouml;ffentliche Seiten, Admin-Bereich, Installer)</li>
+        (öffentliche Seiten, Admin-Bereich, Installer)</li>
     <li>Bootstrap <strong>lokal</strong> unter <code>assets/bootstrap-5.3.3/</code>
-        ausgeliefert (offline-f&auml;hig, keine CDN-Abh&auml;ngigkeit)</li>
+        ausgeliefert (offline-fähig, keine CDN-Abhängigkeit)</li>
     <li>Public-Layout: Navbar mit Brand und Tag-Badge, container, Cards,
         responsive Tabellen, Bootstrap-Alerts, Footer</li>
     <li>Admin-Layout: dunkle Topbar, Sticky-Sidebar mit Sektionsgruppierung
         (News / Clanwars / Member / Konfiguration), Card-basierte Login-Form,
-        einheitliche Card-Layouts f&uuml;r alle Formulare</li>
-    <li>Gef&auml;hrliche Aktionen (L&ouml;schen) mit <code>card border-danger</code>,
-        dunkelrotem Header, Warn-Alert und expliziter Doppelbest&auml;tigung &ndash;
-        Bedeutung nie nur &uuml;ber Farbe</li>
-    <li>Status-Pillen f&uuml;r War-Ergebnisse (Gewonnen/Verloren/Unentschieden):
-        wei&szlig;e Schrift auf ges&auml;ttigten dunklen Farben, zus&auml;tzlich
+        einheitliche Card-Layouts für alle Formulare</li>
+    <li>Gefährliche Aktionen (Löschen) mit <code>card border-danger</code>,
+        dunkelrotem Header, Warn-Alert und expliziter Doppelbestätigung &ndash;
+        Bedeutung nie nur über Farbe</li>
+    <li>Status-Pillen für War-Ergebnisse (Gewonnen/Verloren/Unentschieden):
+        weiße Schrift auf gesättigten dunklen Farben, zusätzlich
         <code>aria-label</code> und Tooltip</li>
-    <li>War-Statistik-&Uuml;bersicht als Bootstrap-Stat-Cards mit Caps-Beschriftung</li>
-    <li>Wiederverwendbare Helfer: <code>pc_render_war_map_cell()</code> f&uuml;r
-        War-Map-Markup, <code>pc_admin_nav_active()</code> f&uuml;r Sidebar-Highlighting</li>
+    <li>War-Statistik-Übersicht als Bootstrap-Stat-Cards mit Caps-Beschriftung</li>
+    <li>Wiederverwendbare Helfer: <code>pc_render_war_map_cell()</code> für
+        War-Map-Markup, <code>pc_admin_nav_active()</code> für Sidebar-Highlighting</li>
     <li>Header/Footer-Fallback in <code>header.inc.php</code> /
         <code>footer.inc.php</code> auf <code>header.pc</code> /
         <code>footer.pc</code>, falls <code>pc_config.header</code>/
@@ -383,13 +587,13 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
     <li><code>getwarstats()</code> und <code>default_error()</code> auf
         Bootstrap-Stat-Cards bzw. Bootstrap-Alerts umgestellt</li>
 </ul>
-<p><strong>Accessibility (WCAG-AA / AAA, fokussiert auf Sehschw&auml;che):</strong></p>
+<p><strong>Accessibility (WCAG-AA / AAA, fokussiert auf Sehschwäche):</strong></p>
 <ul>
     <li>Bootstrap-Default-Farben in <code>powerclan.css</code> systematisch
-        nachgeschaerft (Sekund&auml;rtexte, Links, Status-Farben, Buttons, Cards)</li>
+        nachgeschärft (Sekundärtexte, Links, Status-Farben, Buttons, Cards)</li>
     <li>Standard-Links: dunkleres Blau <code>#0a4ea4</code>, immer mit Underline</li>
     <li>Form-Labels fett (<code>font-weight: 600</code>), Hilfetexte
-        kontrastreicher und 0.9&nbsp;rem gro&szlig;</li>
+        kontrastreicher und 0.9&nbsp;rem groß</li>
     <li>3&nbsp;px gelber Fokus-Indikator statt blass-blauer
         Bootstrap-Default-Schatten</li>
     <li>Sichtbarer Skip-Link bei Tastatur-Fokus</li>
@@ -400,10 +604,10 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
     <li>Tabellen-Header: dunklerer Hintergrund + dicke Trennlinie</li>
 </ul>
 <p><strong>Regression / Verifikation:</strong> PHPStan Level 8 sauber, 67 Unit-Tests
-   gr&uuml;n, alle Public- und Admin-Routen liefern HTTP&nbsp;200,
-   Headless-Chrome-Screenshots f&uuml;r Desktop und Mobile, kein Docker-Build.
-   Bestehende Funktionalit&auml;t (CSRF, Prepared Statements, Sessions,
-   Brute-Force-Drossel) und alle Kommentare unver&auml;ndert.</p>
+   grün, alle Public- und Admin-Routen liefern HTTP&nbsp;200,
+   Headless-Chrome-Screenshots für Desktop und Mobile, kein Docker-Build.
+   Bestehende Funktionalität (CSRF, Prepared Statements, Sessions,
+   Brute-Force-Drossel) und alle Kommentare unverändert.</p>
 <p>Details: <code>docs/2026-05-10-Bootstrap-5-Migration-Accessibility.md</code>.</p>
 
 <h3>Version 2.2 (April 2026)</h3>
@@ -411,10 +615,10 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
 <ul>
     <li>Installer hart abgesichert: Lockfile, Prepared Statements, bcrypt statt base64, CSRF, 16-Zeichen-Passwort, Klartext-Hinweis</li>
     <li>Serverseitige PHP-Sessions statt Passwort-Hash im Cookie</li>
-    <li>Login-CSRF-Token, Fehlermeldung, serverseitige E-Mail-Format-Pr&uuml;fung</li>
+    <li>Login-CSRF-Token, Fehlermeldung, serverseitige E-Mail-Format-Prüfung</li>
     <li>Brute-Force-Drossel am Login</li>
     <li>HTTP-Security-Header in <code>admin/</code> und <code>install.php</code></li>
-    <li><code>editmember.php</code>: CSRF-Schutz, Integer-Bindung f&uuml;r <code>icq</code>/<code>age</code>,
+    <li><code>editmember.php</code>: CSRF-Schutz, Integer-Bindung für <code>icq</code>/<code>age</code>,
         <code>try/catch</code> mit sichtbarer Fehlermeldung</li>
     <li>CSRF-Token-Rotation nach jedem erfolgreichen Submit</li>
     <li><code>addwar</code>/<code>editwar</code>: <code>checkdate()</code>-Validierung + Stunden/Minuten-Range</li>
@@ -426,7 +630,7 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
     <li>Dead-Code entfernt (<code>admin/editmember2.php</code>)</li>
     <li>Dokumentation: <code>docs/2026-04-23-Userbereichs-*.md</code></li>
 </ul>
-<p><strong>Regressionspr&uuml;fung:</strong> 237 PHPUnit-Tests, 460 Assertions, alle gr&uuml;n;
+<p><strong>Regressionsprüfung:</strong> 237 PHPUnit-Tests, 460 Assertions, alle grün;
    PHPStan Level 8 sauber.</p>
 
 <h3>Version 2.1 (Januar 2026)</h3>
@@ -441,7 +645,7 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
 
 <h3>Version 2.0 (2025)</h3>
 <ul>
-    <li>PHP 8.4-Kompatibilit&auml;t</li>
+    <li>PHP 8.4-Kompatibilität</li>
     <li><code>declare(strict_types=1)</code> in allen Dateien</li>
     <li>Docker-Entwicklungsumgebung</li>
     <li>Umstellung von GNU GPL v2 auf MIT-Lizenz</li>
@@ -455,15 +659,15 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
     <tr><td><code>CONTRIBUTING.md</code></td><td>Mitwirken am Projekt</td></tr>
     <tr><td><code>docs/2026-05-10-Bootstrap-5-Migration-Accessibility.md</code></td><td>Bootstrap-5-Migration + WCAG-Kontraste</td></tr>
     <tr><td><code>docs/2026-04-23-Userbereichs-bugs.md</code></td><td>Audit-Report: 33 Bugs (alle behoben)</td></tr>
-    <tr><td><code>docs/2026-04-23-Userbereichs-improvements.md</code></td><td>32 UX/Workflow-Vorschl&auml;ge</td></tr>
-    <tr><td><code>docs/2026-04-23-Userbereichs-test-coverage.md</code></td><td>Vollst&auml;ndige Testmatrix</td></tr>
+    <tr><td><code>docs/2026-04-23-Userbereichs-improvements.md</code></td><td>32 UX/Workflow-Vorschläge</td></tr>
+    <tr><td><code>docs/2026-04-23-Userbereichs-test-coverage.md</code></td><td>Vollständige Testmatrix</td></tr>
     <tr><td><code>docs/superpowers/plans/2026-04-23-userbereichs-bugs-fixen.md</code></td><td>Fix-Plan zu den Audit-Findings</td></tr>
 </table>
 
 <h3>Online-Ressourcen</h3>
 <ul>
     <li>Projekt-Portal: <a href="https://www.powerscripts.org">powerscripts.org</a></li>
-    <li>Projektseite: <a href="https://www.powerscripts.org/projects-4.html">powerscripts.org/projects-4.html</a></li>
+    <li>Projektseite mit Video-Anleitungen: <a href="https://www.powerscripts.org/projects-4.html">powerscripts.org/projects-4.html</a></li>
     <li>Quellcode: <a href="https://github.com/schubertnico/PowerClan">github.com/schubertnico/PowerClan</a></li>
     <li>Bugs &amp; Features: <a href="https://github.com/schubertnico/PowerClan/issues">Issues auf GitHub</a></li>
 </ul>
@@ -488,7 +692,7 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
     </p>
 </div>
 
-<h3>Support-Kan&auml;le</h3>
+<h3>Support-Kanäle</h3>
 <ul>
     <li>Allgemeine Anfragen: <a href="mailto:info@schubertmedia.de">info@schubertmedia.de</a></li>
     <li>Sicherheitshinweise: <a href="mailto:security@powerscripts.org">security@powerscripts.org</a></li>
@@ -503,7 +707,7 @@ composer run cs-fix              # Code Style automatisch fixen</code></pre>
 
 <hr>
 
-<p style="text-align:center;"><em>PowerClan &ndash; <a href="https://www.powerscripts.org/projects-4.html">powerscripts.org/projects-4.html</a></em></p>
+<p style="text-align:center;"><em>PowerClan 2.4 &ndash; <a href="https://www.powerscripts.org/projects-4.html">powerscripts.org/projects-4.html</a></em></p>
 
 </body>
 </html>
