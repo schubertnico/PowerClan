@@ -65,9 +65,11 @@ if (!function_exists('pc_showpic_resolve')) {
     }
 }
 
+// Kopf einbinden, bevor irgendetwas ausgegeben wird: header.inc.php setzt
+// je nach Lage einen Statuscode (z. B. 503 vor der Installation).
+include __DIR__ . '/header.inc.php';
+
 ?>
-<!--HEADER FILE-->
-<?php include __DIR__ . '/header.inc.php'; ?>
 <!--MAIN PAGE-->
 
 <div class="card shadow-sm mb-4">

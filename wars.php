@@ -14,9 +14,11 @@ declare(strict_types=1);
 /** @var mysqli $conn */
 /** @var array<string, mixed> $settings */
 
+// Kopf einbinden, bevor irgendetwas ausgegeben wird: header.inc.php setzt
+// je nach Lage einen Statuscode (z. B. 503 vor der Installation).
+include __DIR__ . '/header.inc.php';
+
 ?>
-<!--HEADER FILE-->
-<?php include __DIR__ . '/header.inc.php'; ?>
 <!--MAIN PAGE-->
 
 <?php
