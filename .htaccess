@@ -157,9 +157,15 @@ AddDefaultCharset UTF-8
 
     # Wenn install.lock vorhanden ist, liefert der Installer selbst schon HTTP 403.
     # Wir sperren die Datei zusätzlich hier, damit selbst der PHP-Interpreter nicht
-    # mehr erreicht wird.
-    RewriteCond "%{DOCUMENT_ROOT}/install.lock" -f
-    RewriteRule "^install\.php$" - [F,L]
+    # mehr erreicht wird. Ausnahme: die Abschlussseite (step=4) direkt nach der
+    # Installation – install.lock entsteht schon vorher, und PHP lässt Schritt 4
+    # nur in der Sitzung zu, die gerade installiert hat. Die Sperrdatei wird im
+    # Ordner von install.php gesucht, damit die Regel auch in einem Unterordner
+    # wie /clan/ greift.
+    RewriteCond %{QUERY_STRING} !(^|&)step=4(&|$)
+    RewriteCond %{REQUEST_FILENAME} ^(.+/)install\.php$
+    RewriteCond %1install.lock -f
+    RewriteRule ^install\.php$ - [F,L]
 </IfModule>
 
 # -----------------------------------------------------------------------------
