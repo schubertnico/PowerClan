@@ -16,6 +16,9 @@ declare(strict_types=1);
  * @link      https://github.com/schubertnico/PowerClan.git
  */
 
+// Das Formular nutzt die BB-Code-Leiste (pc_bbcode_toolbar, pc_bbcode_help).
+require_once __DIR__ . '/bbcode.inc.php';
+
 /** Erlaubte Bildtypen für Screenshots: Endung => MIME-Typ. */
 const PC_WAR_IMAGE_TYPES = ['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'];
 

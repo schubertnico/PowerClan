@@ -159,7 +159,7 @@ function install_post(string $key): string
 /**
  * Baut eine Datenbankverbindung mit kurzer Wartezeit auf.
  *
- * @param array{host: string, port: int, database: string, user: string, password: string} $db
+ * @param array{host: string, port: int, database: string, user: string, password: string, overwrite?: bool} $db
  * @throws mysqli_sql_exception
  */
 function install_connect(array $db): mysqli
@@ -257,7 +257,7 @@ function install_schema_statements(string $sql): array
 }
 
 /** Inhalt der Konfigurationsdatei (nur Datenbank; der Rest steht in pc_config). */
-/** @param array{host: string, port: int, database: string, user: string, password: string} $db */
+/** @param array{host: string, port: int, database: string, user: string, password: string, overwrite?: bool} $db */
 function install_config_content(array $db): string
 {
     $lines = '';

@@ -97,7 +97,7 @@ function pc_member_load(mysqli $conn, int $id): ?array
 /**
  * Positive ID aus GET/POST, sonst 0 (auch bei Arrays oder Text).
  *
- * @param array<string, mixed> $source
+ * @param array<array-key, mixed> $source $_GET oder $_POST (Schlüssel können auch Zahlen sein)
  */
 function pc_member_id_param(array $source, string $key): int
 {
@@ -172,9 +172,9 @@ function pc_member_may_grant_rights(array $editor, array $target): bool
  * Häkchen aus dem Formular; sonst bleiben die bisherigen Rechte (beim
  * Anlegen: keine). Ein manipuliertes Formular kann so nichts freischalten.
  *
- * @param array<string, mixed> $editor
- * @param array<string, mixed> $post   Formulardaten
- * @param array<string, mixed> $target bisherige Zeile, beim Anlegen []
+ * @param array<string, mixed>    $editor
+ * @param array<array-key, mixed> $post   Formulardaten ($_POST)
+ * @param array<string, mixed>    $target bisherige Zeile, beim Anlegen []
  * @return array<string, 'YES'|'NO'>
  */
 function pc_member_rights_to_store(array $editor, array $post, array $target): array
@@ -192,7 +192,7 @@ function pc_member_rights_to_store(array $editor, array $post, array $target): a
 /**
  * Text aus den Formulardaten; Arrays und andere Typen gelten als leer.
  *
- * @param array<string, mixed> $post
+ * @param array<array-key, mixed> $post $_POST (Schlüssel können auch Zahlen sein)
  */
 function pc_member_post_string(array $post, string $key): string
 {
@@ -205,7 +205,7 @@ function pc_member_post_string(array $post, string $key): string
  * Liest die Profilfelder aus dem Formular. Das Alter bleibt Text, damit ein
  * leeres Feld als „keine Angabe“ gilt und nicht zu einem Datenbankfehler führt.
  *
- * @param array<string, mixed> $post
+ * @param array<array-key, mixed> $post $_POST
  * @return array{nick:string, email:string, work:string, discord:string, homepage:string, realname:string, age:string, hardware:string, info:string, pic:string, show_email:'YES'|'NO'}
  */
 function pc_member_profile_input(array $post): array

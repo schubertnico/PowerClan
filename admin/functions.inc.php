@@ -377,9 +377,10 @@ function pc_admin_verify_credentials(mysqli $conn, string $email, string $passwo
     $stmt->close();
 
     if (!is_array($candidate)) {
-        // Gleiche Rechenzeit wie bei einem echten Konto, damit sich Adressen nicht erraten lassen
-        password_verify($password, '$2y$12$Y1vPCUVZpvst3iXStuedLO3iz1otWPBgb8mk/01udu9VtqCaCC9oS');
-        return 0;
+        // Unbekannte Adresse: Die Prüfung läuft trotzdem gegen einen Hash, damit die
+        // Rechenzeit gleich bleibt und sich Adressen nicht erraten lassen. ID 0 meldet
+        // niemanden an.
+        $candidate = ['id' => 0, 'password' => '$2y$12$Y1vPCUVZpvst3iXStuedLO3iz1otWPBgb8mk/01udu9VtqCaCC9oS'];
     }
 
     $memberId = (int) $candidate['id'];
@@ -395,7 +396,7 @@ function pc_admin_verify_credentials(mysqli $conn, string $email, string $passwo
         $rehash = true;
     }
 
-    if ($rehash) {
+    if ($rehash && $memberId > 0) {
         $newHash = password_hash($password, PASSWORD_DEFAULT);
         $update = db_prepare($conn, 'UPDATE pc_members SET password = ? WHERE id = ?');
         $update->bind_param('si', $newHash, $memberId);

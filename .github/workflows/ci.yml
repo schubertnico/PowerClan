@@ -87,6 +87,12 @@ jobs:
       - name: Psalm Static Analysis (Level 4)
         run: vendor/bin/psalm --no-progress
 
+      # Die Seitentests binden header.inc.php ein, und die verlangt eine config.inc.php.
+      # Die Zugangsdaten darin werden nicht genutzt: Die Tests geben ihre Verbindung
+      # als $conn vor, und mysql.inc.php verwendet dann diese.
+      - name: Konfiguration für die Tests
+        run: cp config.inc.php.example config.inc.php
+
       - name: PHPUnit Tests with Coverage
         run: vendor/bin/phpunit --coverage-text --coverage-xml=coverage/coverage-xml --log-junit=coverage/junit.xml
         env:
